@@ -136,7 +136,7 @@ int main(int argc, char* argv[])
     // le sweep de robustesse (job 16406490, n∈{10,20}×N∈{20,50,100,500}) —
     // K=32 (meilleur à N=500 : 131s vs 137s pour K=128) et K=128 (légèrement
     // meilleur à N≤100). K=64 lui-même N'A PAS été mesuré — extrapolation,
-    // pas une valeur validée (cf. mémoire "gnn_batched_robustness_sweep_result").
+    // pas une valeur validée.
     int         gnn_batched_K      = (argc > 18) ? std::stoi(argv[18]) : 64;
     // gnn_batched_max_depth_frac : mode gnn_batched uniquement — symétrique de
     // gnn_max_depth_frac (mode gnn), mais appliqué bucket par bucket (chaque
@@ -156,8 +156,7 @@ int main(int argc, char* argv[])
     //     (bnb_solver.cpp, cf. GNNSdEditNativeBatched::use_surrogate_zeta).
     // Même valeur ζ_i exacte dans les deux méthodes (seule la preuve
     // d'optimalité interne diffère) — validé ×2.25 plus rapide dans le B&B
-    // SLD séquentiel (n=20/N=100), cf. mémoire
-    // project_compare_sld_zeta_bnb_surrogate. Argument 21 (20 déjà pris par
+    // SLD séquentiel (n=20/N=100). Argument 21 (20 déjà pris par
     // gnn_batched_max_depth_frac, mode gnn_batched).
     std::string zeta_method_str = (argc > 20) ? argv[20] : "bnb";
     bool        use_surrogate_zeta = (zeta_method_str == "surrogate");

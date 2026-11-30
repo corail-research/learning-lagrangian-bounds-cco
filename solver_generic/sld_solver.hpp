@@ -23,8 +23,8 @@
  *               offset avant d'appeler). 1e18 (défaut) = désactivé, jamais
  *               atteint en pratique. Ajouté pour comparer le sous-gradient à
  *               une borne GNN déjà connue sans payer les itérations
- *               post-croisement (cf. gecode_bab.hpp::MKPSharedData::gnn_compare_bound,
- *               mémoire project_ccmkp_trillium_migration — n=25/30, le
+ *               post-croisement (cf. gecode_bab.hpp::MKPSharedData::gnn_compare_bound
+ *               — n=25/30, le
  *               sous-gradient SLD/ζ exact devient ~500x plus cher par
  *               itération qu'à n=15, donc courir jusqu'à convergence complète
  *               ou jusqu'à T_root=3000 est impraticable).

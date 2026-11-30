@@ -229,7 +229,7 @@ DLDResult solve_dld(
         // Arrêt anticipé : comparaison à une borne déjà connue (ex. forward
         // GNN root) — cf. doc symétrique sur solve_sld (sld_solver.cpp).
         // Garde target_bound < 1e17 : cf. commentaire détaillé côté SLD
-        // (bug réel détecté au sanity check du 2026-08-22 sans cette garde).
+        // (sans elle, l'arrêt se déclencherait dès la 1ère itération).
         if (target_bound < 1e17 && best_upper <= target_bound) break;
 
         // ── (H) Pas de descente + mise à jour λ_{i,j} ────────────────────────

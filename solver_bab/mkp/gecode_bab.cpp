@@ -164,9 +164,8 @@ GecodeSLDResult solve_gecode_bab_mkp(
             // graphe) : l'executor JIT (mode "profiling")
             // recompile une fois PAR FORME distincte de tenseur d'entrée
             // (n_g = nb d'items encore libres, qui décroît avec la profondeur
-            // du B&B), puis met le plan compilé en cache indéfiniment — mesuré
-            // ~2026-07-11 (cf. mémoire projet
-            // "gnn_inference_forward_cost_benchmark") : jusqu'à ~0.3s pour la
+            // du B&B), puis met le plan compilé en cache indéfiniment — mesuré :
+            // jusqu'à ~0.3s pour la
             // première rencontre de n_g=20, quasi gratuit ensuite. Sans ce
             // pré-chauffage, chaque profondeur inédite paie cette taxe une
             // fois pendant la recherche chronométrée — ici on la paie une

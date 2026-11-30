@@ -10,7 +10,7 @@
  * — même instance, même n/m/N/epsilon, borne SLD (batché) vs borne DLD
  * (batché, ce binaire).
  *
- * stop_after_first_level=1 (2026-08-24) : arrête le B&B dès que la borne au
+ * stop_after_first_level=1 : arrête le B&B dès que la borne au
  * 1er niveau (enfants directs de la racine) est capturée — mesure le gap à
  * la racine en temps ~constant (indépendant de n/N), SANS attendre la
  * résolution complète. res.objective devient alors juste le meilleur

@@ -70,7 +70,7 @@ using SigmaTriplet3 = std::array<int, 3>;  // (i, k, val), i<=k -- même type qu
 //
 // D = { q∈Z^n : Σq_i=Q, |supp(q)|≤k, q_i∈{0}∪{L,...,U} }.
 //
-// Argument d'échange (cf. discussion) : à taille de support s fixée,
+// Argument d'échange : à taille de support s fixée,
 // l'allocation optimale est du "water-filling" -- L à chacun, puis le budget
 // restant (Q-sL) va en priorité au coût le plus élevé du support jusqu'à U,
 // puis au suivant. Le meilleur support de taille s est le top-s par coût
@@ -303,7 +303,7 @@ struct State {
     const std::vector<int>* order;
     // r_init[i] : correction linéaire EXTERNE -- interaction entre l'actif i
     // (encore libre dans CE zeta_solve) et les actifs déjà fixés par l'arbre
-    // englobant (more(), gecode_bab_ccpo.hpp), cf. discussion "terme croisé" :
+    // englobant (more(), gecode_bab_ccpo.hpp) :
     //   q'Sigma_j q = C_ff (constante, déjà retirée de B avant l'appel)
     //               + 2 r_init'q_free   (LINÉAIRE, ici)
     //               + q_free'Sigma_free q_free
@@ -907,7 +907,7 @@ inline double presolve_min_variance_box(
 //
 // Scénarios presolve-infaisables (infeasible_scenario[j]=true) : jamais
 // éligibles pour z_j=1 (exclus du sac-à-dos), contribuent toujours θ_j --
-// zeta_solve n'est JAMAIS appelé dessus (économie directe, cf. discussion).
+// zeta_solve n'est JAMAIS appelé dessus (économie directe).
 
 struct SLDResult {
     double L_star;                                     // meilleure (= plus petite) borne vue
@@ -915,8 +915,8 @@ struct SLDResult {
     int iterations_run;
     // false ssi ce sous-problème RÉSIDUEL est prouvé infaisable (moins de
     // min_feas scénarios éligibles restent réellement satisfaisables une
-    // fois les variables déjà fixées prises en compte -- indépendant de λ,
-    // cf. discussion : la faisabilité de zeta_j ne dépend jamais de λ, donc
+    // fois les variables déjà fixées prises en compte -- indépendant de λ :
+    // la faisabilité de zeta_j ne dépend jamais de λ, donc
     // une seule évaluation suffit à conclure). Si false, L_star/lambda_star
     // n'ont pas de sens -- l'appelant doit traiter le nœud comme un échec
     // immédiat, PAS poster une borne calculée à partir de valeurs infinies
@@ -931,9 +931,8 @@ struct SLDResult {
 // Brique de base extraite de la boucle de sous-gradient (utilisée par
 // solve_ccpo_sld ci-dessous) et destinée à être appelée directement depuis
 // l'extérieur -- notamment depuis un binding Python pour l'entraînement d'un
-// GNN (cf. discussion "GNN sur le modèle de MKP") : `L(λ)` est une borne
-// SUPÉRIEURE VALIDE pour N'IMPORTE QUEL λ (dualité faible, cf. §5 de la
-// discussion GNN) -- un GNN peut donc proposer n'importe quel λ sans risque
+// GNN : `L(λ)` est une borne
+// SUPÉRIEURE VALIDE pour N'IMPORTE QUEL λ (dualité faible) -- un GNN peut donc proposer n'importe quel λ sans risque
 // de casser la validité, seule la SERRURE de la borne dépend de la qualité
 // de λ. Le sous-gradient retourné permet un entraînement par théorème de
 // l'enveloppe (backward analytique, sans différentier le code combinatoire

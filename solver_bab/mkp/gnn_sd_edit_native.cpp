@@ -358,7 +358,7 @@ struct GNNSdEditNative::Impl {
     Vec1d c; Vec3d A; Vec2d b;
     torch::Device device{torch::kCPU};
     torch::jit::script::Module module;
-    EdgeTemplates edge_templates;  // précalculés une fois (cf. discussion "arêtes vectorisées")
+    EdgeTemplates edge_templates;  // précalculés une fois
 };
 
 GNNSdEditNative::GNNSdEditNative(const std::string& checkpoint_path, const std::string& device,
@@ -405,7 +405,7 @@ double GNNSdEditNative::query(const std::vector<int8_t>& x_mask, const Vec2d& b_
     // MKPSpaceSLD::b_res dans gecode_bab.hpp) — ne PLUS le recalculer ici
     // depuis x_mask : l'ancienne version reparcourait TOUTES les variables
     // fixées à 1 depuis la racine à chaque appel (coût croissant avec la
-    // profondeur, cf. mémoire "review niveau 1, point B").
+    // profondeur).
     BuiltGraph g = build_graph_cpp(impl_->n, impl_->m, impl_->N, impl_->c, impl_->A, impl_->b,
                                    x_mask, b_res, curr_cost, depth, impl_->epsilon,
                                    impl_->edge_templates, impl_->device);

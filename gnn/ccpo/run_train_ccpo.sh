@@ -54,4 +54,6 @@ python3 -u gnn/ccpo/train_ccpo_gnn.py \
     --intra_ckpt_every 5 --keep_every 10 \
     --feat_version 3 --edge_mode mkp --warmup_target_mode E0 $WARM \
     --exclude_nodes "$LABELS" --extra_nodes_dir "$EXTRA" $RUN_ARGS
-echo "# fin (code $?) — $(date)"
+rc=$?
+echo "# fin (code $rc) — $(date)"
+exit $rc

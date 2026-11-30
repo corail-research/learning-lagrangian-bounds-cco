@@ -27,4 +27,6 @@ OUT_DIR="${OUT_DIR:-${SCRATCH:-$REPO/runs}/ccpo_collect}"
 mkdir -p "$OUT_DIR"
 echo "# collecte CCPO — job ${SLURM_JOB_ID:-local} sur $(hostname) — $(date) — sortie $OUT_DIR"
 python3 -u collect/ccpo/collect_ccpo_samples.py --out_dir "$OUT_DIR" --cap 300
-echo "# fin (code $?) — $(date)"
+rc=$?
+echo "# fin (code $rc) — $(date)"
+exit $rc

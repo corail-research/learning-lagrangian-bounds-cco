@@ -204,8 +204,8 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
             double ub = bucket[i].fp + ub_relative[i];
             if (capture_first_level) first_level_max_ub = std::max(first_level_max_ub, ub);
 
-            // Debug : trace nœud par nœud (diagnostic bug faux-optimal batché,
-            // cf. mémoire "gnn_batched_robustness_sweep_result") — même format
+            // Debug : trace nœud par nœud (diagnostic bug faux-optimal batché)
+            // — même format
             // CSV que gecode_bab.hpp::more(), opt-in via GNN_TRACE_DEBUG.
             if (std::getenv("GNN_TRACE_DEBUG")) {
                 const int nn = static_cast<int>(x_masks[i].size());

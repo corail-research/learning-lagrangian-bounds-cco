@@ -91,5 +91,11 @@ source env/setup_gpu_env.sh               # before running a CUDA-linked B&B bin
 
 ## Reproducing the experiments
 
+The campaign scripts under `test_paper/` and the CCPO scripts target Trillium. The CCMKP
+collection and training scripts (`collect/mkp/run_collect_mkp.sh`, `gnn/mkp/run_train_*.sh`) use
+per-core SLURM requests (`--cpus-per-task`, `--mem`, `--gres=gpu:h100:1`) and were written for
+Rorqual, where the CCMKP model of the paper was trained; on Trillium, request whole CPU nodes
+or `--gpus-per-node=1` instead.
+
 Each campaign directory under `test_paper/` has its own README describing the instance grid,
 the SLURM scripts, the exact settings and how results are aggregated into the paper tables.

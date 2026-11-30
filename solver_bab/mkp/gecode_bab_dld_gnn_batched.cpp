@@ -78,7 +78,7 @@ struct PendingEntry {
     MKPSpaceGNNBatched*   space;
 };
 
-// Signal d'arrêt anticipé (2026-08-24) : utilisé par stop_after_first_level
+// Signal d'arrêt anticipé : utilisé par stop_after_first_level
 // (cf. header) pour interrompre le B&B dès que first_level_bound_value est
 // capturé, sans attendre la fin de la résolution — permet de mesurer le
 // "gap à la racine" en un temps constant (indépendant de n/N) au lieu du
@@ -307,8 +307,7 @@ GNNBatchedBabResult solve_gecode_bab_mkp_dld_gnn_batched(
 
             // ── Diagnostic (lecture seule, aucun impact sur la borne/pruning) :
             // fréquence à laquelle des z sont déjà résolus par la propagation CP
-            // PENDANT le x-branching (extract_pending ne les extrait pas —
-            // question soulevée par l'utilisateur, cf. discussion). ──
+            // PENDANT le x-branching (extract_pending ne les extrait pas). ──
             if (ng_depth > 0) {
                 int nz1 = 0, nz0 = 0;
                 for (int zi = 0; zi < child->data->N; ++zi)

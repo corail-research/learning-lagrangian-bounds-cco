@@ -47,9 +47,8 @@ struct DLDResult {
     int    iterations_run;
     // Temps cumulé (s) passé dans le calcul de θ_{i,j}/ζ_{i,j} (étape B de la
     // boucle, cf. docstring dld_solver.cpp) sur toutes les itérations de cet
-    // appel -- ajouté 2026-08-20 pour comparer la répartition du coût à celle
-    // du mode GNN (graph_build/forward/zeta_theta), à la demande de
-    // l'utilisateur (comparaison REF/DLD/GNN à taille croissante). Le reste
+    // appel -- sert à comparer la répartition du coût à celle
+    // du mode GNN (graph_build/forward/zeta_theta). Le reste
     // (solve_time_s - t_zeta_theta_s) couvre Λ_sum, knapsack, sous-gradient,
     // pas de descente, logging (étapes A,C-H) -- l'équivalent DLD de ce que
     // "forward" produit côté GNN (mise à jour de λ).

@@ -54,7 +54,7 @@ namespace {
 // été fixés à 1 pour y arriver. Extrait de build_features_cpp (ex-lignes
 // 63-77/99-123) pour permettre un cache par active_x dans Impl (cf.
 // Impl::active_x_cache) — motivé par l'instrumentation active_set_counts
-// (26 ensembles distincts sur ~20000 appels, cf. échange du 2026-07-17).
+// (26 ensembles distincts sur ~20000 appels).
 //
 // ⚠️ NE PAS cacher par profondeur/n_g seul (contrairement aux arêtes,
 // cf. edge_cache) : choice() (gecode_bab.hpp:542-545) saute les variables
@@ -141,7 +141,7 @@ struct BuiltFeatures {
 // dépendent).
 //
 // ⚠️ Tentative de vectorisation batchée (torch::Tensor) de cap_frac/scen_*
-// essayée puis ABANDONNÉE le 2026-07-18 : régression mesurée (construction
+// essayée puis ABANDONNÉE : régression mesurée (construction
 // graphe 2.05s→2.63s, +28%) — le volume de données (B×N×m ~ quelques
 // dizaines de milliers de doubles) est trop petit pour amortir le coût de
 // dispatch par opération d'ATen (allocation de tenseur + ~6 appels séparés),
@@ -350,8 +350,8 @@ struct GNNSdEditNativeBatched::Impl {
     std::unordered_map<int, std::pair<torch::Tensor, torch::Tensor>> edge_cache;
 
     // Instrumentation (mesure combien de fois le même ensemble d'items libres
-    // (active_x) recur à travers l'arbre) — a motivé le cache ci-dessous
-    // (échange du 2026-07-17). Gardée pour visibilité continue.
+    // (active_x) recur à travers l'arbre) — a motivé le cache ci-dessous.
+    // Gardée pour visibilité continue.
     std::unordered_map<std::string, int64_t> active_set_counts;
     int64_t active_set_total_calls = 0;
 
@@ -406,8 +406,7 @@ GNNSdEditNativeBatched::GNNSdEditNativeBatched(
     // des pièges rencontrés avec AOTInductor (GRUCell/CUDA, dynamic shapes).
     // Risque : purement une optimisation du graphe déjà chargé, mais peut
     // légèrement réordonner des additions flottantes — à valider (nœuds/
-    // objectif) comme les autres changements de ce fichier, cf. échange du
-    // 2026-07-18.
+    // objectif) comme les autres changements de ce fichier.
     impl_->module = torch::jit::freeze(impl_->module);
     impl_->module = torch::jit::optimize_for_inference(impl_->module);
 }

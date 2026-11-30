@@ -446,7 +446,7 @@ void GNNDLDSdEditNativeBatched::query_batch(
 
     auto t1 = Clock::now();
 
-    // ── Micro-batching interne (2026-08-21) ──────────────────────────────────
+    // ── Micro-batching interne ──────────────────────────────────
     // DLD a un graphe O(N_z*m) nœuds / O(N_z*m*n_g²) arêtes (contre O(N_z)/
     // O(N_z*n_g²) pour SLD, cf. build_edges_dld_cpp) — un seul forward() à
     // B=K=64 sature/dépasse la VRAM (OOM confirmé jusqu'à 140Go sur H200 pour

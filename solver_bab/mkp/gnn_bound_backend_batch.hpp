@@ -3,8 +3,7 @@
  * gnn_bound_backend_batch.hpp — Interface BATCHÉE, séparée de
  * gnn_bound_backend.hpp (n'y touche pas — aucun risque pour le backend
  * mono-nœud de production). Un appel = B nœuds B&B bornés en UN SEUL
- * forward GNN (cf. plan de batching, Étape 2 — [[project_bucketed_bab_risk_result]],
- * [[project_gnn_batch_forward_probe_result]]).
+ * forward GNN.
  *
  * Contrainte imposée par l'appelant (garantie par le bucketing par n_g de
  * l'Étape 1, gecode_bab_bucketed.cpp) : tous les x_masks d'un même appel
@@ -32,7 +31,7 @@ public:
     // B profits déjà fixés (fp) ; b_res_list : B capacités résiduelles déjà
     // à jour (MAINTENUES INCRÉMENTALEMENT par l'appelant — cf.
     // MKPSpaceGNNBatched::b_res, gecode_bab_gnn_batched.hpp — PLUS
-    // reconstruites depuis x_mask à chaque appel, cf. échange du 2026-07-17) ;
+    // reconstruites depuis x_mask à chaque appel) ;
     // depth partagé par construction (même n_g pour tout le batch → même
     // depth au sens more()). Remplit ub_relative_out (même taille que
     // x_masks, ub_relative_out[b] = L1(λ) du sous-problème résiduel du

@@ -114,8 +114,7 @@ using namespace Gecode;
 // (gnn_dld_sd_edit_native.hpp), adaptateur mono-nœud autour de
 // GNNDLDSdEditNativeBatched (query_batch, taille de batch 1). Ajouté pour
 // obtenir une borne "forward GNN root-only" DLD comparable à GNN_ROOT côté
-// SLD (cf. mémoire project_ccmkp_trillium_migration / test_paper_trillium
-// GNN-vs-sous-gradient).
+// SLD (comparaison GNN / sous-gradient à la racine).
 enum class BoundMode { SLD, DLD, GNN, GNN_ROOT, GNN_ROOT_DLD, REF };
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -159,9 +158,8 @@ struct MKPSharedData {
     // l'optimum, à 0.001 près) vers une contradiction CP immédiate en mode
     // GNN batché (bab_mkp_gecode_gnn_batched), éliminant silencieusement la
     // branche optimale et produisant un faux certificat OPTIMAL à 5130.397
-    // au lieu du vrai 5166.381 — cf. mémoire
-    // project_gnn_batched_false_optimal_bug_investigation. Confirmé par test
-    // direct : SCALE=10000 corrige ce cas (job SLURM 16385256, 2026-07-16),
+    // au lieu du vrai 5166.381. Confirmé par test
+    // direct : SCALE=10000 corrige ce cas,
     // TF32 cuBLAS/cuDNN désactivé NE corrige PAS (écarté). Vérifié aussi que
     // SCALE=10000 ne fait pas déborder int32 sur tous les datasets
     // disponibles (headroom ≥ 5.9x sur obj_max et sur la somme de chaque
@@ -178,7 +176,7 @@ struct MKPSharedData {
     // chaque nœud. false (défaut) = MKPProblemBnB (Dantzig + LP-relax par
     // dimension, méthode historique/prod). true = MKPProblemBnBSurrogate
     // (même ζ_i exact, borne de branchement surrogate — cf.
-    // mkp_surrogate_bound.hpp) : comparaison expérimentale demandée pour
+    // mkp_surrogate_bound.hpp) : sert à
     // évaluer si une borne de branchement plus serrée réduit le temps ζ_i
     // dans le VRAI B&B (pas seulement le benchmark isolé bench_sld_subproblems).
     bool   use_surrogate_zeta = false;
@@ -196,8 +194,8 @@ struct MKPSharedData {
     // 1e18 (défaut) = désactivé (jamais atteint, comportement historique
     // inchangé). Ignoré aux nœuds suivants (T_node) — la comparaison au GNN
     // ne concerne que la racine. Ajouté suite au constat que le sous-gradient
-    // SLD/ζ exact devient ~500x plus cher par itération à n=25 qu'à n=15
-    // (cf. mémoire project_ccmkp_trillium_migration) : courir jusqu'à
+    // SLD/ζ exact devient ~500x plus cher par itération à n=25 qu'à n=15 :
+    // courir jusqu'à
     // convergence complète ou jusqu'à T_root=3000 est impraticable, alors
     // qu'on ne cherche qu'à savoir à QUELLE itération le sous-gradient
     // rattrape le GNN.
@@ -294,7 +292,7 @@ struct MKPSharedData {
     // Motivation empirique (trace GNN_TRACE_DEBUG, n=20/N=100, job 16437043,
     // analyse offline) : gap_rel médian ≈5.1% sur les nœuds où la borne cause
     // un fail contre ≈9.6% sur les autres, séparation stable à profondeur
-    // fixée (pas un artefact de profondeur) — cf. mémoire "gnn_local_proxy_gate".
+    // fixée (pas un artefact de profondeur).
     // Défaut 0.0 = comportement historique (borne calculée à chaque nœud).
     double gnn_min_gap_frac = 0.0;
     // Symétrique de gnn_min_depth_frac : seuil de profondeur relative
@@ -477,7 +475,7 @@ public:
     bool lambda_warmed = false;
 
     // ── État résiduel incrémental (évite de reconstruire b_adj depuis data->b
-    // en resommant TOUT fixed_one à chaque nœud — cf. discussion coût more()) ─
+    // en resommant TOUT fixed_one à chaque nœud) ─
     //
     // b_res[i][j]   : capacité résiduelle du scénario i, contrainte j, après
     //                 déduction des items fixés à 1 (hérité/mis à jour par more()).
@@ -923,15 +921,15 @@ public:
             double ub_relative = data->gnn_client->query(x_mask, b_res, fp, /*depth=*/depth, timing);
             double ub = fp + ub_relative;
 
-            // Debug : trace nœud par nœud (diagnostic bug faux-optimal batché,
-            // cf. mémoire "gnn_batched_robustness_sweep_result") — opt-in via
+            // Debug : trace nœud par nœud (diagnostic bug faux-optimal batché)
+            // — opt-in via
             // GNN_TRACE_DEBUG, aucun coût si absent. Format CSV parseable :
             // TRACE,<x_mask complet>,<depth>,<fp>,<ub_relative>,<ub>,<obj_min>,<obj_max>
             // obj_min/obj_max : domaine (unités SCALE) juste APRÈS l'appel GNN
             // mais AVANT le rel(obj <= ub_int) ci-dessous — reflète donc l'état
             // obtenu par la seule propagation CP héritée des ancêtres, utilisé
             // pour tester un proxy local (gap = obj_max - obj_min) candidat à
-            // décider si l'appel GNN vaut le coût (cf. mémoire "gnn_local_proxy_gate").
+            // décider si l'appel GNN vaut le coût.
             if (std::getenv("GNN_TRACE_DEBUG")) {
                 std::string mstr; mstr.reserve(n);
                 for (int k = 0; k < n; ++k) mstr += static_cast<char>('0' + x_mask[k]);
@@ -1042,7 +1040,7 @@ public:
             // log_interval=1 UNIQUEMENT à la racine (is_first) : res.convergence
             // porte alors la trace complète L1(t) pour t=0..T_root-1, dumpée
             // ci-dessous sous ROOT_SUBGRAD_TRACE (comparaison au forward GNN
-            // root-only, cf. mémoire project_ccmkp_trillium_migration). Aux
+            // root-only). Aux
             // nœuds suivants (warm-start, T_node), log_interval reste à 0
             // (comportement de production inchangé — pas de coût de logging
             // répété à chaque nœud de l'arbre).

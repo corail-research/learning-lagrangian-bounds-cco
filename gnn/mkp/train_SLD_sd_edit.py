@@ -569,7 +569,7 @@ class GNN(nn.Module):
       norm_ctx   : LayerNorm sur les 9 features de contexte (calculé une seule fois)
       head       : [h_v | h_item_k | h_scen_i | g_pool | ctx] → h → ReLU → h → ReLU → 1
 
-    `h_item_k` (ajouté 2026-07-07, `diag_scenario_variance.py`) = moyenne
+    `h_item_k` = moyenne
     (+max) de `h_v` sur les N_z scénarios, à item k fixé — taille n_g,
     indépendante de N, analogue direct du consensus `x̄_k` de la mise à jour
     sous-gradient (`verify_sld` : `lam[i] += step*(x_bar - xi)`), jamais

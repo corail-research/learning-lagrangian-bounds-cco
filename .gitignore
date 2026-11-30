@@ -14,16 +14,16 @@ external/
 /external
 
 # Local tooling
-.claude/
 .vscode/
 .DS_Store
 
 # Run outputs (logs, raw per-run outputs, intermediate checkpoints)
-logs/
+logs/*
+!logs/.gitkeep
 slurm_*.out
 slurm_*.err
 runs/
-# Export TorchScript des modèles MKP, régénéré automatiquement par le B&B
+# TorchScript exports of the MKP models, regenerated automatically by the B&B
 models/mkp/**/*scripted*.pt
 
 # Large datasets, recreated by the generation / collection scripts

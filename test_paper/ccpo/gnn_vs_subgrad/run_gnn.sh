@@ -35,3 +35,4 @@ while read -r n N idx seed cert; do
   echo "[OK] $NAME : $LINE"; n_ok=$((n_ok + 1))
 done < "${LISTFILE:-test_paper/ccpo/instances_list.txt}"
 echo "# fin phase gnn : $n_ok faites, $n_skip déjà présentes, $n_err échecs"
+[[ $n_err -eq 0 ]]

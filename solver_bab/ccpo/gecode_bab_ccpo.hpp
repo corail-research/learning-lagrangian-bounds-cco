@@ -107,8 +107,7 @@ using SigmaTriplet = std::array<int, 3>;
 // résiduelle exacte (zeta_solve, sans aucune optimisation de λ) par-dessus
 // REF. Sépare deux effets aujourd'hui mélangés dans la comparaison REF vs
 // SLD : (1) CP seul ne détecte pas l'infaisabilité résiduelle (propagation
-// par intervalles trop lâche sur la contrainte quadratique réifiée, cf.
-// discussion) -- FEAS_ONLY corrige CE point seul ; (2) SLD/GNN resserrent
+// par intervalles trop lâche sur la contrainte quadratique réifiée) -- FEAS_ONLY corrige CE point seul ; (2) SLD/GNN resserrent
 // EN PLUS la borne objectif via un bon λ. L'écart FEAS_ONLY -> SLD/GNN
 // mesure alors la valeur ajoutée du choix de λ isolément, pas mélangée à
 // l'effet (1).
@@ -209,9 +208,7 @@ struct CCPOSharedData {
 struct CCPOResult {
     // Tous les champs ont une valeur par défaut : un chemin de retour anticipé
     // (ex. court-circuit d'infaisabilité globale) qui oublierait d'en fixer un
-    // laisse une valeur sûre (0/false), jamais une donnée non initialisée --
-    // bug rencontré et corrigé (fails_from_bound/fails_from_cp contenaient des
-    // valeurs indéterminées avant ce correctif, cf. discussion).
+    // laisse une valeur sûre (0/false), jamais une donnée non initialisée.
     double      objective = std::numeric_limits<double>::quiet_NaN();
     bool        optimal = false;       // true si optimalité prouvée (arbre épuisé)
     bool        feasible = false;      // true si au moins une solution faisable trouvée
@@ -282,8 +279,8 @@ public:
     // Contrairement à MKPSpaceSLD, PAS de defer_bound_to_driver ici : commit()
     // ne calcule jamais la borne lui-même, c'est TOUJOURS le driver DFS
     // (solve_gecode_bab_ccpo) qui appelle more() explicitement après un
-    // premier status() de propagation CP pure -- cf. discussion sur le coût
-    // potentiellement élevé de zeta_solve : on ne veut jamais le payer sur un
+    // premier status() de propagation CP pure -- vu le coût
+    // potentiellement élevé de zeta_solve, on ne veut jamais le payer sur un
     // nœud que le CP seul aurait de toute façon tué gratuitement.
     class BoundBrancher : public Brancher {
     protected:
@@ -584,7 +581,7 @@ public:
 
         // ── FEAS_ONLY : détection de faisabilité résiduelle exacte SEULE,
         // sans aucune optimisation de λ (cf. FEAS_ONLY plus haut). zeta_solve avec un coût
-        // bidon (tout à zéro) -- la faisabilité qu'il retourne ne dépend
+        // nul -- la faisabilité qu'il retourne ne dépend
         // jamais du coût, cf. ccpo_sld.hpp -- juste pour compter combien de
         // scénarios ELIGIBLES ont au moins un q faisable. Aucune borne
         // objectif resserrée, seul un échec immédiat si trop peu de

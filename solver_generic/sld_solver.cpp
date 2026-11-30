@@ -183,10 +183,7 @@ SLDResult solve_sld(
         // Garde target_bound < 1e17 (même idiome que v_lower > -1e17 plus
         // bas) : SANS cette garde, la valeur "désactivé" (1e18 par défaut)
         // déclenchait l'arrêt dès la 1ère itération — best_upper <= 1e18 est
-        // trivialement vrai dès que best_upper devient fini. Bug réel détecté
-        // au sanity check du 2026-08-22 (Test B sans GNN_COMPARE_BOUND :
-        // 1 itération au lieu du comportement normal), corrigé avant tout
-        // usage sur n=25/30.
+        // trivialement vrai dès que best_upper devient fini.
         if (target_bound < 1e17 && best_upper <= target_bound) break;
 
         // ── (H) Pas de descente + mise à jour λ ─────────────────────────────

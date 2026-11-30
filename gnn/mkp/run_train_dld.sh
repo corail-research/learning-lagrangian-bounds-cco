@@ -5,6 +5,8 @@
 # (models/mkp/dld/ckpt_dld_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_dld_n10_20_500ep_ep0500.pt).
 # Reprise automatique depuis le dernier checkpoint si le job est coupé.
 #
+# Écrit pour Rorqual (requêtes SLURM par cœur, --gres=gpu:h100:1), où le modèle de l'article
+# a été entraîné ; sur Trillium, utiliser --gpus-per-node=1.
 # Soumettre depuis la racine du dépôt (adapter --account au cluster) :
 #   sbatch gnn/mkp/run_train_dld.sh
 

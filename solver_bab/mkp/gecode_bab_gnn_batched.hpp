@@ -9,8 +9,8 @@
  * UN SEUL appel GNNSdEditNativeBatched::query_batch() par bucket flush.
  *
  * Nouvelle classe MKPSpaceGNNBatched (PAS une réutilisation de MKPSpaceSLD).
- * b_res EST hérité incrémentalement depuis le 2026-07-18 (cf.
- * MKPSpaceGNNBatched::b_res/apply_item_fixed) — avant cette date, le mode GNN
+ * b_res EST hérité incrémentalement (cf.
+ * MKPSpaceGNNBatched::b_res/apply_item_fixed) — auparavant, le mode GNN
  * n'en avait pas besoin car GNNSdEditNativeBatched::query_batch()
  * reconstruisait b_res intégralement depuis le masque à chaque appel (coût
  * croissant avec la profondeur) ; ce n'est plus le cas, le backend GNN reçoit
@@ -44,7 +44,7 @@ public:
     // sinon, b_res hérité reste correct) — remplace la reconstruction
     // depuis le masque complet (O(profondeur*N*m), coût croissant avec la
     // profondeur) qui se faisait auparavant DANS le backend GNN à chaque
-    // appel query_batch (cf. échange du 2026-07-18, même principe déjà
+    // appel query_batch (même principe déjà
     // utilisé par MKPSharedData::b_res dans le moteur séquentiel,
     // gecode_bab.hpp).
     Vec2d b_res;
@@ -59,7 +59,7 @@ public:
         // besoin de lire pos/val après commit() pour mettre à jour
         // MKPSpaceGNNBatched::b_res de façon incrémentale (SEUL l'item
         // pos vient de changer), sans re-scanner tout le masque — cf. doc
-        // sur b_res plus bas (héritage incrémental, échange du 2026-07-18).
+        // sur b_res plus bas (héritage incrémental).
         struct PosVal : public Choice {
             int pos, val;
             PosVal(const SimpleBrancher& b, int p, int v) : Choice(b, 2), pos(p), val(v) {}
@@ -190,7 +190,7 @@ public:
     // Extrait (x_mask, fp) pour l'appel GNN — même logique que l'Étape 1 de
     // more() (gecode_bab.hpp:696-715). b_res est maintenu à part (cf.
     // apply_item_fixed) — plus reconstruit depuis le masque complet par le
-    // backend GNN à chaque appel (cf. échange du 2026-07-18).
+    // backend GNN à chaque appel.
     void extract_pending(std::vector<int8_t>& x_mask, double& fp) const {
         int n = data->n;
         x_mask.assign(n, 2);
@@ -268,8 +268,7 @@ struct GNNBatchedBabResult : public GecodeSLDResult {
 // (beaucoup de ub_tightened, peu de fails_from_bound — la borne GNN élague
 // rarement alors qu'elle coûte cher à chaque nœud) — teste si résoudre CE
 // problème par sous-échantillonnage pur (indépendant de la profondeur) fait
-// mieux que le gating par profondeur déjà mesuré comme modeste (cf. mémoire
-// gnn_depth_gated_threshold_result / gnn_max_depth_frac_batched_result).
+// mieux que le gating par profondeur déjà mesuré comme modeste.
 // Défaut 1 = jamais de bypass (comportement historique, un appel par candidat).
 //
 // gnn_backend : "native" seulement (TorchScript, GNNSdEditNativeBatched).

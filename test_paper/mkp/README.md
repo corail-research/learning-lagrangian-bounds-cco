@@ -52,7 +52,9 @@ python3 test_paper/mkp/generate_test_instances.py          # -> test_paper/mkp/i
 
 Common B&B settings: ε = 0.1, depth-first search, no solver time limit (the 24 h SLURM wall
 is the only limit, except LD0: 23 h 50 in the solver), 4 OpenMP threads. LD runs (`gnn_batched`)
-evaluate nodes in buckets of K = 64 on one GPU, with surrogate ζ, T_root = 200, T_node = 50.
+evaluate nodes in buckets of K = 64 on one GPU and run no subgradient iteration (the
+T_root / T_node arguments of the scripts are ignored in this mode). ζ is solved exactly by a B&B
+whose pruning bound is the fractional bound of a surrogate constraint.
 
 | Folder | Script | Method | Hardware (paper) | Results |
 |---|---|---|---|---|
