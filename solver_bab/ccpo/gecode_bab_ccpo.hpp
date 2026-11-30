@@ -594,6 +594,10 @@ public:
             std::iota(order_dummy.begin(), order_dummy.end(), 0);
             std::vector<double> zero_cost(n_free, 0.0);
             int n_feasible_eligible = 0;
+            // Scénarios indépendants : même boucle OpenMP que l'évaluation de L(λ) dans
+            // solve_ccpo_sld (zeta_solve_cfg y est déjà appelé en parallèle). Le compte, donc
+            // l'arbre, ne dépend pas de l'ordre. Threads : OMP_NUM_THREADS.
+            #pragma omp parallel for schedule(dynamic) reduction(+:n_feasible_eligible)
             for (int jx = 0; jx < N; ++jx) {
                 if (data->infeasible_scenario[jx]) continue;
                 ZetaResult zr = zeta_solve_cfg(n_free, Q_res, k_res, data->L, data->U,

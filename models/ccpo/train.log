@@ -2,8 +2,8 @@
 613cccbcf62836c37b648ef158ba3c51  gnn_ccpo/train_ccpo_gnn.py
 2212e8749559b3428845db8f526de6a5  solver_bab/ccpo/ccpo_lagrangian.so
 1dea486e188a544b0f2735650180ff47  solver_bab/ccpo/ccpo_graph.so
-84186ec5dcc22c3f41d5375d4a97b061  /scratch/romanlen/ccpo_gamma_scan/infeasible_nodes/node_labels.jsonl
-35f0d76a22f07b63c504129ab8873c1e  /scratch/romanlen/ccpo_gamma_scan/extra_feasible_nodes_v1/MD5SUMS
+84186ec5dcc22c3f41d5375d4a97b061  $SCRATCH/ccpo_gamma_scan/infeasible_nodes/node_labels.jsonl
+35f0d76a22f07b63c504129ab8873c1e  $SCRATCH/ccpo_gamma_scan/extra_feasible_nodes_v1/MD5SUMS
 [data] cellule n=10 N=100 : 1500 instances, 1112 nœuds
 [data] cellule n=10 N=20 : 3000 instances, 1112 nœuds
 [data] cellule n=10 N=50 : 3000 instances, 1112 nœuds
@@ -24,8 +24,8 @@
 [stratify] n=8 N=20 : 56 racines + 1055 non-racines = 1111
 [stratify] n=8 N=50 : 56 racines + 1055 non-racines = 1111
 [split] train=8008 val=1991
-[exclude] 1784 noeuds prouvés infaisables (/scratch/romanlen/ccpo_gamma_scan/infeasible_nodes/node_labels.jsonl) : train 8008 -> 6577 ; VAL inchangée (353 infaisables sur 1991)
-[extra] 3431 nœuds faisables ajoutés au train (/scratch/romanlen/ccpo_gamma_scan/extra_feasible_nodes_v1) : train -> 10008 ; VAL inchangée (1991)
+[exclude] 1784 noeuds prouvés infaisables ($SCRATCH/ccpo_gamma_scan/infeasible_nodes/node_labels.jsonl) : train 8008 -> 6577 ; VAL inchangée (353 infaisables sur 1991)
+[extra] 3431 nœuds faisables ajoutés au train ($SCRATCH/ccpo_gamma_scan/extra_feasible_nodes_v1) : train -> 10008 ; VAL inchangée (1991)
 [eval] Lagrangien : OpenMP 12 threads/évaluation, 32 évaluations en parallèle
 [device] cpu
 [model] feat_version=3 edge_mode=mkp center_lam=False relu_h1=True graph_cfg={'feat_version': 3, 'edge_mode': 'mkp'}
@@ -13052,41 +13052,3 @@
 [epoch 200] loss_eval=6.8346 (n=60)
 Entraînement termine.
 === [slurm] big run bras 6 termine (code 0) -- Wed 11 Nov 2026 03:01:28 PM EST ===
-
-scontrol show job 2827611
-JobId=2827611 JobName=ccpo_big6f
-   UserId=romanlen(3158778) GroupId=romanlen(3158778) MCS_label=N/A
-   Priority=1530717 Nice=0 Account=def-qcappart QOS=normal
-   JobState=COMPLETING Reason=None Dependency=(null)
-   Requeue=0 Restarts=0 BatchFlag=1 Reboot=0 ExitCode=0:0
-   RunTime=08:40:38 TimeLimit=16:00:00 TimeMin=N/A
-   SubmitTime=2026-11-11T06:19:06 EligibleTime=2026-11-11T06:20:51
-   AccrueTime=Unknown
-   StartTime=2026-11-11T06:20:51 EndTime=2026-11-11T15:01:29 Deadline=N/A
-   SuspendTime=None SecsPreSuspend=0 LastSchedEval=2026-11-11T06:20:51 Scheduler=Main
-   Partition=compute AllocNode:Sid=tri-login04:1842869
-   ReqNodeList=(null) ExcNodeList=(null)
-   NodeList=tri0305
-   BatchHost=tri0305
-   NumNodes=1 NumCPUs=192 NumTasks=1 CPUs/Task=1 ReqB:S:C:T=0:0:*:*
-   ReqTRES=cpu=1,mem=767000M,node=1,billing=1
-   AllocTRES=cpu=192,mem=767000M,node=1,billing=192
-   Socks/Node=* NtasksPerN:B:S:C=0:0:*:* CoreSpec=*
-   MinCPUsNode=1 MinMemoryNode=767000M MinTmpDiskNode=0
-   Features=(null) DelayBoot=00:00:00
-   OverSubscribe=NO Contiguous=0 Licenses=(null) LicensesAlloc=(null) Network=(null)
-   Command=/project/def-qcappart/romanlen/Learning_bounds_CCCP/compute_big_arm6_feas10k.sh
-   SubmitLine=SBATCH --comment /opt/slurm/bin/sbatch --export=NONE --get-user-env --parsable --dependency=afterok:2827610 compute_big_arm6_feas10k.sh --export=NONE --get-user-env --parsable --dependency=afterok:2827610 compute_big_arm6_feas10k.sh
-   WorkDir=/project/def-qcappart/romanlen/Learning_bounds_CCCP
-   Comment=/opt/slurm/bin/sbatch --export=NONE --get-user-env --parsable --dependency=afterok:2827610 compute_big_arm6_feas10k.sh
-   StdErr=/scratch/romanlen/ccpo_gamma_scan/slurm_logs/big6f_2827611.err
-   StdIn=/dev/null
-   StdOut=/scratch/romanlen/ccpo_gamma_scan/slurm_logs/big6f_2827611.out
-
-sacct -j 2827611
-JobID           JobName    Account    Elapsed  MaxVMSize     MaxRSS  SystemCPU    UserCPU ExitCode 
------------- ---------- ---------- ---------- ---------- ---------- ---------- ---------- -------- 
-2827611      ccpo_big6f def-qcapp+   08:40:38                         00:00:00   00:00:00      0:0 
-2827611.bat+      batch def-qcapp+   08:40:38                         00:00:00   00:00:00      0:0 
-2827611.ext+     extern def-qcapp+   08:40:38                         00:00:00   00:00:00      0:0 
-

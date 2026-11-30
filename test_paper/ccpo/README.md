@@ -80,7 +80,8 @@ same stopping rule. LD and LD0 run on a quarter of a Trillium GPU node (1 H100, 
 REF uses no GPU and runs on full Trillium CPU nodes, 8 instances at a time, each pinned to
 24 physical cores. These nodes are about 10 % faster than the CPU part of a GPU node (LD0 on
 8 instances of n = 8 to 12, same trees), so the comparison slightly favors REF. The feasibility
-test of REF loops over the scenarios sequentially, so REF effectively uses one core.
+test of REF is parallelized with OpenMP over the scenarios, like the evaluation of L(λ) in LD and
+LD0.
 
 - Depth-first B&B with exact presolve; nodes are evaluated in buckets of K = 32 (one GNN forward
   per bucket for LD, on the GPU).

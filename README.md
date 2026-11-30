@@ -7,9 +7,18 @@ inside an exact branch-and-bound (Gecode), on two chance-constrained problems:
 - **CCPO**: chance-constrained portfolio optimisation with quadratic (variance) risk constraints per scenario.
 
 For each problem, the bound is a scenario Lagrangian decomposition. At every node of the
-B&B, the GNN predicts the multipliers λ, which warm-start (or replace) the subgradient method.
-The baseline **LD0** runs the same B&B with λ initialised at 0, and **REF** is the B&B without
-Lagrangian bound.
+B&B, the GNN predicts the multipliers λ, and the bound is evaluated once at these multipliers:
+in the experiments of the paper, no subgradient iteration is run during search. Subgradient
+optimization (SLD / DLD in the code) is only used offline, for the reference multipliers of the
+supervised warm-up and for the root comparison of `test_paper/*/gnn_vs_subgrad/`.
+
+The code and the campaign directories use the following names for the three compared methods:
+
+| Code | Paper | Description |
+|---|---|---|
+| **REF** | `CP` | B&B without Lagrangian bound |
+| **LD0** | `CP+LD` | same B&B with the decomposition bound evaluated at λ = 0 |
+| **LD** | `CP+LD+Learning` | same B&B with the bound evaluated at the multipliers predicted by the GNN |
 
 ## Repository layout
 

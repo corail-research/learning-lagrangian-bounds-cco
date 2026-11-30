@@ -4,7 +4,7 @@
 |---|---|
 | `ckpt_big6f_ep0057.pt` (training checkpoint, epoch 57) | `6c2e875f97af9f6147e16a051ed75e09` |
 | `ccpo_arm6_feas10k_200ep_ep57.scripted_batched.pt` (TorchScript export read by `bab_ccpo`) | `db80529547723c1054a6e8cc10702826` |
-| `train.log` (full log of the 200-epoch run) | `e51bbf9e8fafff7da5dd94bfcbbb4baf` |
+| `train.log` (full log of the 200-epoch run) | `daa51336937fa7be9774f7bc2a3a9de1` |
 
 - **Architecture**: features v3 (CCMKP-style normalisations), CCMKP-style edge weights, hidden size 128.
 - **Data**: the training set has 10 008 feasible nodes. These are the 8 008 stratified training nodes,
