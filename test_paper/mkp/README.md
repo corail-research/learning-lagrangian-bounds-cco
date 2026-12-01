@@ -13,9 +13,7 @@ test_paper/mkp/
 ├── aggregate_results.sh         # per-instance CSVs -> one CSV with header
 ├── sanity_check.sh              # 4 modes on one instance, compared with the paper results
 ├── sld/                         # REF and LD with the SLD bound
-├── dld/                         # LD with the DLD bound (full solve and root gap only)
 ├── lambda0/                     # LD0: SLD bound evaluated at λ = 0
-├── sensitivity/                 # LD with 4 vs 24 CPU cores
 └── gnn_vs_subgrad/              # root bound: one GNN forward vs t subgradient iterations
 ```
 
@@ -38,9 +36,9 @@ python3 test_paper/mkp/generate_test_instances.py          # -> test_paper/mkp/i
    ```bash
    bash test_paper/mkp/sanity_check.sh
    ```
-   This solves n = 15, N = 100, seed 43 with REF, LD, LD0 and DLD (about 1.5 min on CPU) and checks
+   This solves n = 15, N = 100, seed 43 with REF, LD and LD0 (about 20 s on CPU) and checks
    status, optimum and node count against the paper results. The first GNN call also exports
-   each model to TorchScript next to its checkpoint (`models/mkp/*/*scripted*.pt`): this needs
+   the model to TorchScript next to its checkpoint (`models/mkp/sld/*scripted*.pt`): this needs
    torch and write access to the repository, which compute nodes on Trillium do not have
    (`/project` is read-only there).
 3. Submit from the repository root (`SLURM_SUBMIT_DIR` locates the repository; binaries must
@@ -60,10 +58,7 @@ whose pruning bound is the fractional bound of a surrogate constraint.
 |---|---|---|---|---|
 | `sld/` | `run_ref_array.sh` | REF: Gecode B&B without Lagrangian bound | 1/4 GPU node (4 cores) | `ref_*.csv`: 111/120 optimal (105 on Trillium, 6 on Rorqual, see notes); the other 9 runs (n = 30, N = 1000) reached the 24 h wall |
 | `sld/` | `run_gnn_array.sh` | LD, SLD bound | 4 cores + H100 | `gnn_*.csv`: 120/120 optimal |
-| `dld/` | `run_dld_array.sh` | LD, DLD bound | 4 cores + H100 / H200 | `results/`: 95/120 optimal; n = 25 N = 1000 (10), n = 30 N = 500 (5) and N = 1000 (10) did not finish (24 h wall or GPU memory) |
-| `dld/` | `run_dld_array.sh` with `FIRST_LEVEL_ONLY=1` | DLD bound at the first level of the tree only | as above | `results_firstlevel/`: 89/120 |
 | `lambda0/` | `run_lambda0_nodepack.sh` | LD0: same as LD (SLD), λ = 0 at every node (`GNN_ZERO_LAMBDA=1`, no GNN call) | full CPU nodes, 48 instances × 4 cores | 116 optimal, 4 feasible at the time limit (n = 30, N = 1000) |
-| `sensitivity/` | `run_sensitivity_array.sh` | LD (SLD) with 4 and 24 cores on 15 instances | as LD | `results/c4`, `results/c24`: 15 + 15 optimal |
 | `gnn_vs_subgrad/` | `run_gnn_vs_subgrad_n15.sh`, `run_gnn_vs_subgrad_multi_n.sh` | root bound from one GNN forward vs cold-start subgradient (t*) | 4 cores + H100 | `results_gnn_vs_subgrad_*.csv`, `latex_data/`, figures |
 
 Notes:
@@ -71,11 +66,6 @@ Notes:
   N = 500 seeds 48–52, N = 1000 seed 52) come from an earlier REF campaign on the same instances on
   the Rorqual cluster (24 h wall), where the 9 remaining n = 30, N = 1000 runs reached the wall. On the 105 instances run on both clusters, REF explores identical trees, and the
   Rorqual / Trillium time ratio has a median of 1.005 (0.994 to 1.114 over the runs longer than 60 s).
-- DLD: from n = 20, N = 1000 onwards the batched DLD graphs need more than 80 GB of GPU memory;
-  these instances ran on H200 (column `gpu_model`).
-- Sensitivity: the 9 DLD tasks of `tasks.txt` failed in the paper campaign (the binary used then
-  could not find its export script after a renaming). Only the 15 SLD tasks have results.
-  The script itself runs both.
 - LD0 runs on CPU only. Node counts and gaps compare directly with LD; times compare up to the
   CPU generation (EPYC 9655 vs EPYC 9654 on GPU nodes).
 

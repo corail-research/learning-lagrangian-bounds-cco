@@ -1,12 +1,12 @@
 #!/bin/bash
 # test_paper/mkp/sanity_check.sh — Contrôle rapide de la chaîne MKP sur une instance
-# (n = 15, N = 100, graine 43 ; quelques secondes par mode) : REF, LD (SLD), LD0 et LD (DLD),
-# puis comparaison du statut, de l'optimum et du nombre de nœuds avec les résultats de
-# l'article (sld/results, lambda0/results, dld/results).
+# (n = 15, N = 100, graine 43 ; quelques secondes par mode) : REF, LD et LD0, puis
+# comparaison du statut, de l'optimum et du nombre de nœuds avec les résultats de
+# l'article (sld/results, lambda0/results).
 #
 # À lancer AVANT les campagnes, depuis la racine du dépôt, sur un nœud de connexion :
-# le premier appel GNN exporte chaque modèle en TorchScript à côté de son checkpoint
-# (models/mkp/{sld,dld}/*scripted*.pt), ce qui demande un Python avec torch (venv du
+# le premier appel GNN exporte le modèle en TorchScript à côté de son checkpoint
+# (models/mkp/sld/*scripted*.pt), ce qui demande un Python avec torch (venv du
 # README) et un dépôt accessible en écriture — ce n'est pas le cas des nœuds de calcul
 # de Trillium, où /project est en lecture seule.
 #
@@ -32,13 +32,11 @@ DATASET="${INSTANCES_DIR:-$TD/instances}/instance_n15_m5_N100_seed43.txt"
 OUT="$(mktemp -d)"
 echo "# logs : $OUT"
 CKPT_SLD="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"
-CKPT_DLD="models/mkp/dld/ckpt_dld_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_dld_n10_20_500ep_ep0500.pt"
 GNN_ARGS=(non 0.1 "$CKPT_SLD" "$DEVICE" python3 ipc sd_edit 0.0 0.0 1.0 64 1.0 surrogate 1 native)
 
 "$BIN/bab_mkp_gecode" "$DATASET" 0.10 50 0 0 200 ref > "$OUT/ref.log" 2>&1
 "$BIN/bab_mkp_gecode" "$DATASET" 0.10 50 0 0 200 gnn_batched "${GNN_ARGS[@]}" > "$OUT/gnn.log" 2>&1
 GNN_ZERO_LAMBDA=1 "$BIN/bab_mkp_gecode" "$DATASET" 0.10 50 0 0 200 gnn_batched "${GNN_ARGS[@]}" > "$OUT/lambda0.log" 2>&1
-"$BIN/bab_mkp_gecode_dld_gnn_batched" "$DATASET" "$CKPT_DLD" 0.10 0 0 "$DEVICE" 64 > "$OUT/dld.log" 2>&1
 
 fail=0
 check() {  # mode_parse log résultat_article
@@ -51,5 +49,4 @@ check() {  # mode_parse log résultat_article
 check ref             "$OUT/ref.log"     "$TD/sld/results/ref_n15_N100_seed43.csv"
 check gnn_batched     "$OUT/gnn.log"     "$TD/sld/results/gnn_n15_N100_seed43.csv"
 check lambda0         "$OUT/lambda0.log" "$TD/lambda0/results/lambda0_n15_N100_seed43.csv"
-check dld_gnn_batched "$OUT/dld.log"     "$TD/dld/results/dld_n15_N100_seed43.csv"
 exit $fail
