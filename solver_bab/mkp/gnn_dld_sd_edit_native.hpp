@@ -1,20 +1,20 @@
 #pragma once
 /*
- * gnn_dld_sd_edit_native.hpp — Adaptateur mono-nœud (GNNBoundBackend::query())
- * autour de GNNDLDSdEditNativeBatched (query_batch, interface batchée) —
- * cf. gnn_dld_sd_edit_native_batched.hpp.
+ * gnn_dld_sd_edit_native.hpp — Single-node adapter (GNNBoundBackend::query())
+ * around GNNDLDSdEditNativeBatched (query_batch, batched interface) —
+ * see gnn_dld_sd_edit_native_batched.hpp.
  *
- * Motivation : le moteur root-only (bound_mode=GNN_ROOT_DLD, gecode_bab.hpp,
- * symétrique de GNN_ROOT côté SLD) n'appelle que l'interface GNNBoundBackend
- * (un nœud à la fois, cf. gnn_bound_backend.hpp) — mais le seul backend natif
- * DLD existant (GNNDLDSdEditNativeBatched) implémente l'interface batchée
- * GNNBoundBackendBatch (query_batch, utilisée par gecode_bab_dld_gnn_batched.hpp).
- * Cette classe fait juste le pont : un appel à query() = un appel à
- * query_batch() avec des vecteurs de taille 1. Aucune nouvelle logique GNN.
+ * Motivation: the root-only engine (bound_mode=GNN_ROOT_DLD, gecode_bab.hpp,
+ * symmetric of GNN_ROOT on the SLD side) only calls the GNNBoundBackend interface
+ * (one node at a time, see gnn_bound_backend.hpp) — but the only existing native
+ * DLD backend (GNNDLDSdEditNativeBatched) implements the batched interface
+ * GNNBoundBackendBatch (query_batch, used by gecode_bab_dld_gnn_batched.hpp).
+ * This class just bridges the two: one call to query() = one call to
+ * query_batch() with vectors of size 1. No new GNN logic.
  *
- * Utilisée UNE SEULE FOIS par résolution (racine seulement, cf. GNN_ROOT_DLD),
- * donc le surcoût de construire des std::vector de taille 1 à chaque appel
- * est négligeable.
+ * Used ONLY ONCE per solve (root only, see GNN_ROOT_DLD),
+ * so the overhead of building std::vectors of size 1 at each call
+ * is negligible.
  */
 
 #include "gnn_bound_backend.hpp"

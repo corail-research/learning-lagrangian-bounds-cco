@@ -1,18 +1,18 @@
 #pragma once
 /*
- * gecode_bab_dld_gnn_batched.hpp — Équivalent DLD de
- * gecode_bab_gnn_batched.hpp/solve_gecode_bab_mkp_gnn_batched : même moteur
- * DFS + bucketing par n_g, même MKPSpaceGNNBatched (RÉUTILISÉE telle quelle
- * — elle est déjà bound-agnostique : post_gnn_bound(int) ne connaît que la
- * valeur scalaire de borne, jamais la forme de λ qui l'a produite), même
- * GNNBatchedBabResult (idem) — SEUL le backend GNN change
- * (GNNDLDSdEditNativeBatched au lieu de GNNSdEditNativeBatched).
+ * gecode_bab_dld_gnn_batched.hpp — DLD equivalent of
+ * gecode_bab_gnn_batched.hpp/solve_gecode_bab_mkp_gnn_batched: same
+ * DFS engine + bucketing by n_g, same MKPSpaceGNNBatched (REUSED as is
+ * — it is already bound-agnostic: post_gnn_bound(int) only knows the
+ * scalar value of the bound, never the shape of the λ that produced it), same
+ * GNNBatchedBabResult (likewise) — ONLY the GNN backend changes
+ * (GNNDLDSdEditNativeBatched instead of GNNSdEditNativeBatched).
  *
- * Fichier séparé de gecode_bab_gnn_batched.hpp/.cpp — AUCUNE modification du
- * driver SLD de production (même convention que tout ce dossier).
+ * Separate file from gecode_bab_gnn_batched.hpp/.cpp — NO change to the
+ * SLD driver.
  *
- * Seul backend supporté pour l'instant : "native" (GNNDLDSdEditNativeBatched,
- * validé contre train_DLD_sd_edit.py — cf. test_gnn_dld_native_batched.cpp).
+ * Only supported backend: "native" (GNNDLDSdEditNativeBatched,
+ * validated against train_DLD_sd_edit.py).
  */
 
 #include "gecode_bab_gnn_batched.hpp"

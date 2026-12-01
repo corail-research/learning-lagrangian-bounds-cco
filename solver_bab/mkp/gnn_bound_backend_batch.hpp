@@ -1,15 +1,15 @@
 #pragma once
 /*
- * gnn_bound_backend_batch.hpp — Interface BATCHÉE, séparée de
- * gnn_bound_backend.hpp (n'y touche pas — aucun risque pour le backend
- * mono-nœud de production). Un appel = B nœuds B&B bornés en UN SEUL
- * forward GNN.
+ * gnn_bound_backend_batch.hpp — BATCHED interface, separate from
+ * gnn_bound_backend.hpp (does not touch it — no risk for the single-node
+ * backend). One call = B B&B nodes bounded in ONE SINGLE
+ * GNN forward.
  *
- * Contrainte imposée par l'appelant (garantie par le bucketing par n_g de
- * l'Étape 1, gecode_bab_bucketed.cpp) : tous les x_masks d'un même appel
- * DOIVENT partager le même n_g (nombre d'items encore libres) — l'implémentation
- * vérifie cette hypothèse et lève une exception si elle est violée, plutôt que
- * de calculer une borne silencieusement fausse.
+ * Constraint imposed by the caller (guaranteed by the bucketing by n_g
+ * of the batched driver): all the x_masks of the same call
+ * MUST share the same n_g (number of items still free) — the implementation
+ * checks this assumption and throws an exception if it is violated, rather than
+ * silently computing a wrong bound.
  */
 
 #include "../../solver_generic/types.hpp"
@@ -27,16 +27,16 @@ class GNNBoundBackendBatch {
 public:
     virtual ~GNNBoundBackendBatch() = default;
 
-    // x_masks : B masques (x_masks[b][k] ∈ {0,1,2}, taille n) ; curr_costs :
-    // B profits déjà fixés (fp) ; b_res_list : B capacités résiduelles déjà
-    // à jour (MAINTENUES INCRÉMENTALEMENT par l'appelant — cf.
-    // MKPSpaceGNNBatched::b_res, gecode_bab_gnn_batched.hpp — PLUS
-    // reconstruites depuis x_mask à chaque appel) ;
-    // depth partagé par construction (même n_g pour tout le batch → même
-    // depth au sens more()). Remplit ub_relative_out (même taille que
-    // x_masks, ub_relative_out[b] = L1(λ) du sous-problème résiduel du
-    // masque b — l'appelant calcule ub_b = curr_costs[b] + ub_relative_out[b],
-    // comme GNNBoundBackend::query()).
+    // x_masks: B masks (x_masks[b][k] ∈ {0,1,2}, size n); curr_costs:
+    // B profits already fixed (fp); b_res_list: B residual capacities already
+    // up to date (MAINTAINED INCREMENTALLY by the caller — see
+    // MKPSpaceGNNBatched::b_res, gecode_bab_gnn_batched.hpp — NO LONGER
+    // rebuilt from x_mask at each call);
+    // depth shared by construction (same n_g for the whole batch → same
+    // depth in the sense of more()). Fills ub_relative_out (same size as
+    // x_masks, ub_relative_out[b] = L1(λ) of the residual subproblem of
+    // mask b — the caller computes ub_b = curr_costs[b] + ub_relative_out[b],
+    // as GNNBoundBackend::query()).
     virtual void query_batch(const std::vector<std::vector<int8_t>>& x_masks,
                               const std::vector<double>& curr_costs,
                               const std::vector<Vec2d>& b_res_list, int depth,

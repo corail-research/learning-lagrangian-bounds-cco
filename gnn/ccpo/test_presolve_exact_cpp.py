@@ -1,8 +1,8 @@
-"""test_presolve_exact_cpp.py — correspondance C++ (solver_bab/ccpo/presolve_exact.so) / Python (presolve_box_exact)
-du presolve exact certifié, et port Python / C++ de l'ancien presolve.
- 1. 3000 cas aléatoires + référence exacte (énumération) : C++ jamais au-dessus de v*, = v* à l'arrondi près.
- 2. (optionnel) instances collectées et instances de test du papier : mêmes décisions d'élimination C++/Python
-    (exact et ancien), écart relatif des bornes."""
+"""test_presolve_exact_cpp.py — C++ (solver_bab/ccpo/presolve_exact.so) / Python (presolve_box_exact) correspondence
+of the certified exact presolve, and Python / C++ port of the old presolve.
+ 1. 3000 random cases + exact reference (enumeration): C++ never above v*, = v* up to rounding.
+ 2. (optional) collected instances and test instances of the paper: same elimination decisions C++/Python
+    (exact and old), relative gap between the bounds."""
 import ctypes, sys, time
 from pathlib import Path
 import numpy as np
@@ -15,7 +15,7 @@ from ccpo_libs import lib_path  # noqa: E402
 
 
 def load_episode(ep):
-    """Lit un épisode CCPO (generators/ccpo, instance.txt, scenarios.txt) : n, N, Q, U, B et les N matrices Σ_j."""
+    """Reads a CCPO episode (generators/ccpo, instance.txt, scenarios.txt): n, N, Q, U, B and the N matrices Σ_j."""
     l = open(ep / "instance.txt").read().split("\n")
     h = list(map(int, l[0].split())); n, N, k, Q, L, U = h[:6]; B = float(l[1].split()[0])
     Sig = []; cur = None
@@ -67,7 +67,7 @@ def compare(name, items):
           f"| {time.time()-t0:.0f} s", flush=True)
     ok &= dis_new == 0 and dis_old == 0 and rel <= 1e-9
 
-# Usage : python3 test_presolve_exact_cpp.py [<dossier de collecte> <instances par fichier>] [--test_dir <dossier test_paper CCPO>]
+# Usage: python3 test_presolve_exact_cpp.py [<collection folder> <instances per file>] [--test_dir <test_paper CCPO folder>]
 args = [x for x in sys.argv[1:] if not x.startswith("--")]
 if "--test_dir" in sys.argv:
     T = Path(sys.argv[sys.argv.index("--test_dir") + 1]); args.remove(str(T))

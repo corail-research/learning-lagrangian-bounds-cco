@@ -1,23 +1,23 @@
 #pragma once
 /*
- * gecode_bab_collect_base.hpp — B&B Gecode CP pur avec collecte GNN.
+ * gecode_bab_collect_base.hpp — Pure CP Gecode B&B with GNN collection.
  *
- * Identique à gecode_bab_collect mais sans borne Lagrangienne.
- * Le pruning repose uniquement sur la propagation CP de Gecode.
+ * Identical to gecode_bab_collect but without a Lagrangian bound.
+ * Pruning relies only on the CP propagation of Gecode.
  *
- * Format de sortie — deux fichiers CSV :
+ * Output format — two CSV files:
  *
- *   instances.txt  (une ligne par instance résolue à optimalité)
+ *   instances.txt  (one line per instance solved to optimality)
  *     instance_id, m, n, N, epsilon, opt,
  *     c[0..n-1],
  *     b[k=0..N-1, j=0..m-1],
  *     A[k=0..N-1, j=0..m-1, i=0..n-1]
  *
- *   nodes.txt  (une ligne par nœud de branchement)  — Format C
+ *   nodes.txt  (one line per branching node)  — Format C
  *     instance_id, depth, curr_cost,
  *     x[0..n-1],   z[0..N-1]
- *   Encodage ternaire : 0 = fixé à 0, 1 = fixé à 1, 2 = libre
- *   (3 + n + N champs — sans ub_node ni incumbent)
+ *   Ternary encoding: 0 = fixed to 0, 1 = fixed to 1, 2 = free
+ *   (3 + n + N fields — without ub_node or incumbent)
  */
 
 #include "gecode_bab.hpp"
@@ -26,18 +26,18 @@
 #include <vector>
 
 // ─────────────────────────────────────────────────────────────────────────────
-// NodeRecordBase — état d'un nœud sans borne Lagrangienne
+// NodeRecordBase — state of a node without a Lagrangian bound
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct NodeRecordBase {
     int    depth;
     double curr_cost;
-    std::vector<int8_t> x_mask;  // 0=fixé_0, 1=fixé_1, 2=libre  (taille n)
-    std::vector<int8_t> z_mask;  // 0=fixé_0, 1=fixé_1, 2=libre  (taille N)
+    std::vector<int8_t> x_mask;  // 0=fixed_0, 1=fixed_1, 2=free  (size n)
+    std::vector<int8_t> z_mask;  // 0=fixed_0, 1=fixed_1, 2=free  (size N)
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MKPSpaceBase — espace Gecode CP pur (pas de more())
+// MKPSpaceBase — pure CP Gecode space (no more())
 // ─────────────────────────────────────────────────────────────────────────────
 
 class MKPSpaceBase : public IntMaximizeSpace {
@@ -46,7 +46,7 @@ public:
     IntVar       obj;
     const MKPSharedData* data;
 
-    // Brancher qui suit branch_order mais ne calcule pas de borne Lagrangienne.
+    // Brancher that follows branch_order but computes no Lagrangian bound.
     class SimpleBrancher : public Brancher {
     protected:
         ViewArray<Int::BoolView> vars;
@@ -102,7 +102,7 @@ public:
         ExecStatus commit(Space& home, const Choice& c, unsigned int a) override {
             const PosVal& pv = static_cast<const PosVal&>(c);
             int val = (a == 0) ? 1 : 0;
-            // Pas d'appel à more() : pruning CP uniquement.
+            // No call to more(): CP pruning only.
             return me_failed(vars[pv.pos].eq(home, val)) ? ES_FAILED : ES_OK;
         }
 
@@ -163,7 +163,7 @@ public:
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Fonctions de collecte et d'écriture
+// Collection and writing functions
 // ─────────────────────────────────────────────────────────────────────────────
 
 NodeRecordBase collect_node_state_base(

@@ -1,11 +1,10 @@
 /*
- * ccpo_graph_bind.cpp — Interface C pour ccpo_graph_cpp.hpp, meme patron que
- * ccpo_lagrangian_bind.cpp (extern "C", pointeurs bruts, ctypes). Sert a
- * valider numeriquement ccpo_graph_cpp.hpp contre gnn/ccpo/ccpo_graph.py
- * (cf. validate_ccpo_graph_cpp.py) AVANT de l'utiliser dans le futur driver
- * B&B+GNN batche.
+ * ccpo_graph_bind.cpp — C interface for ccpo_graph_cpp.hpp, same pattern as
+ * ccpo_lagrangian_bind.cpp (extern "C", raw pointers, ctypes). Used to
+ * validate ccpo_graph_cpp.hpp numerically against gnn/ccpo/ccpo_graph.py
+ * (see gnn/ccpo/test_correspondence.py).
  *
- * Compilation : cible CMake ccpo_graph (solver_bab/CMakeLists.txt).
+ * Compilation: CMake target ccpo_graph (solver_bab/CMakeLists.txt).
  */
 
 #include "ccpo_graph_cpp.hpp"

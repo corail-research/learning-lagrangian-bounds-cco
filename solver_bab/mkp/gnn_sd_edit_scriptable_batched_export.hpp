@@ -1,14 +1,14 @@
 #pragma once
 /*
- * gnn_sd_edit_scriptable_batched_export.hpp — Export TorchScript one-shot
- * (fork python, mis en cache) du module BATCHÉ
- * (gnn/mkp/gnn_sd_edit_scriptable_batched.py), même mécanisme que
- * ensure_scripted_export() dans gnn_sd_edit_native.cpp mais pointant vers le
- * script batché et un suffixe de cache distinct (.scripted_batched.pt) —
- * ne touche jamais au .scripted.pt de production.
+ * gnn_sd_edit_scriptable_batched_export.hpp — One-shot TorchScript export
+ * (python fork, cached) of the BATCHED module
+ * (gnn/mkp/gnn_sd_edit_scriptable_batched.py), same mechanism as
+ * ensure_scripted_export() in gnn_sd_edit_native.cpp but pointing to the
+ * batched script and a distinct cache suffix (.scripted_batched.pt) —
+ * never touches the single-node .scripted.pt.
  *
- * Header-only (inline) : utilisé uniquement par gnn_sd_edit_native_batched.cpp
- * pour l'instant, pas besoin d'une unité de compilation séparée.
+ * Header-only (inline): only used by gnn_sd_edit_native_batched.cpp
+ * for now, no need for a separate compilation unit.
  */
 
 #include <cstring>

@@ -1,23 +1,23 @@
 """
-ccpo_graph.py — Construction du graphe CCPO pour l'entrée du GNN.
+ccpo_graph.py — Construction of the CCPO graph used as GNN input.
 
-Sur le patron de gnn/mkp/gnn_sd_edit_native.cpp (MKP), topologie "sd_edit" :
-un nœud par paire (scénario libre j, actif libre i), clique actif-actif par
-scénario, étoile scénario-scénario ancrée sur un scénario de référence
-(au lieu d'une clique complète -- O(n_g·N) arêtes au lieu de O(n_g·N²)).
+On the pattern of gnn/mkp/gnn_sd_edit_native.cpp (MKP), "sd_edit" topology:
+one node per pair (free scenario j, free asset i), asset-asset clique per
+scenario, scenario-scenario star centered on a reference scenario
+(instead of a complete clique -- O(n_g·N) edges instead of O(n_g·N²)).
 
-Adapté à CCPO (pas de dimension `m` comme MKP -- une seule contrainte
-quadratique par scénario) : les
-features remplacent les `m` colonnes de MKP (A_ijk/b, efficacité, rang
-Dantzig par dimension...) par des features tirées de la structure de risque
-propre à CCPO (Σ_j[i][i], corrélations avec les autres actifs, tension du
-budget résiduel). Pas d'accès à β_j/σ_f,j (choix délibéré, cf.
-ccpo_sld.hpp : la sous-matrice dense reste la seule source de vérité) --
-tout est calculé à partir de Σ_j dense, comme le fait déjà zeta_solve.
+Adapted to CCPO (no `m` dimension as in MKP -- a single quadratic constraint
+per scenario): the
+features replace the `m` columns of MKP (A_ijk/b, efficiency, Dantzig
+rank per dimension...) by features drawn from the risk structure
+specific to CCPO (Σ_j[i][i], correlations with the other assets, tightness of the
+residual budget). No access to β_j/σ_f,j (deliberate choice, see
+ccpo_sld.hpp: the dense submatrix remains the only source of truth) --
+everything is computed from the dense Σ_j, as zeta_solve already does.
 
-Comme MKP : aucun index/rang brut (k/n_g, i/N) -- "rangs arbitraires,
-brisent l'invariance par permutation". Seul un rang DÉRIVÉ (ratio
-rendement/risque, cf. branch_order de gecode_bab_ccpo.hpp) est inclus.
+As in MKP: no raw index/rank (k/n_g, i/N) -- "arbitrary ranks
+break permutation invariance". Only a DERIVED rank (return/risk
+ratio, see branch_order in gecode_bab_ccpo.hpp) is included.
 """
 
 from __future__ import annotations
@@ -28,14 +28,14 @@ import numpy as np
 import torch
 from torch_geometric.data import Data
 
-NODE_DIM = 10  # cf. build_node_features (10e feature : R_ext, cf. correctif terme croisé)
+NODE_DIM = 10  # see build_node_features (10th feature: R_ext, see the cross-term correction)
 CONTEXT_DIM = 11
-NODE_DIM_V2 = 26  # cf. build_node_features_v2 (agrégats façon CCMKP)
-NODE_DIM_V3 = 28  # cf. build_node_features_v3 (normalisations alignées sur CCMKP)
+NODE_DIM_V2 = 26  # see build_node_features_v2 (CCMKP-style aggregates)
+NODE_DIM_V3 = 28  # see build_node_features_v3 (normalizations aligned with CCMKP)
 
-# Modes de pondération des arêtes (DOIVENT matcher ccpo_graph_cpp.hpp::EdgeMode et
-# l'attribut edge_mode du module scripté) : 0 = aucune (poids 1), 1 = Σ_ab/σ
-# (ablation D, Python seulement), 2 = façon CCMKP (clique 1/n_free, étoile 1).
+# Edge weighting modes (MUST match ccpo_graph_cpp.hpp::EdgeMode and
+# the edge_mode attribute of the scripted module): 0 = none (weight 1), 1 = Σ_ab/σ
+# (ablation D, Python only), 2 = CCMKP-style (clique 1/n_free, star 1).
 EDGE_MODES = {"none": 0, "sigma": 1, "mkp": 2}
 
 
@@ -45,8 +45,8 @@ def node_dim_for(feat_version: int) -> int:
 
 @dataclass
 class CCPOResidualInstance:
-    """Sous-problème résiduel passé au constructeur de graphe (mêmes quantités
-    que celles calculées dans CCPOSpaceSLD::more() côté C++ -- cf.
+    """Residual subproblem passed to the graph builder (same quantities
+    as those computed in CCPOSpaceSLD::more() on the C++ side -- see
     gecode_bab_ccpo.hpp)."""
 
     n_free: int
@@ -55,26 +55,26 @@ class CCPOResidualInstance:
     Q_res: int
     L: int
     U: int
-    cost_free: np.ndarray       # (n_free,) -- coût lagrangien courant (AVEC λ, pas cost_base seul)
-    Sigma_free: np.ndarray      # (N, n_free, n_free) dense par scénario
-    B_res: np.ndarray           # (N,) budget résiduel par scénario
-    R_ext: np.ndarray           # (N, n_free) -- correction linéaire externe par scénario
-                                 # (terme croisé fixé×libre, cf. ccpo_sld.hpp
-                                 # / CCPOSpaceSLD::d_full) -- zéros à la racine.
-    infeasible: np.ndarray      # (N,) bool -- presolve, scénarios jamais éligibles
-    depth: int                  # nombre de variables q déjà fixées (0 = racine)
-    n_total: int                # n de l'instance complète (pas n_free)
-    frac_fixed_active: float    # fraction d'actifs déjà fixés ACTIFS (fixed_count_active/n_total)
-    cost_fixed: float           # profit déjà fixé (fp_running)
-    c_scale: float              # échelle de normalisation des coûts (ex. S_c de l'instance)
-    sigma_scale: float          # échelle de normalisation du risque (ex. Sigma_bar*S de l'instance)
-    epsilon: float              # ε de la contrainte de chance
+    cost_free: np.ndarray       # (n_free,) -- current Lagrangian cost (WITH λ, not cost_base alone)
+    Sigma_free: np.ndarray      # (N, n_free, n_free) dense per scenario
+    B_res: np.ndarray           # (N,) residual budget per scenario
+    R_ext: np.ndarray           # (N, n_free) -- external linear correction per scenario
+                                 # (fixed×free cross term, see ccpo_sld.hpp
+                                 # / CCPOSpaceSLD::d_full) -- zeros at the root.
+    infeasible: np.ndarray      # (N,) bool -- presolve, scenarios never eligible
+    depth: int                  # number of q variables already fixed (0 = root)
+    n_total: int                # n of the complete instance (not n_free)
+    frac_fixed_active: float    # fraction of assets already fixed ACTIVE (fixed_count_active/n_total)
+    cost_fixed: float           # profit already fixed (fp_running)
+    c_scale: float              # cost normalization scale (e.g. S_c of the instance)
+    sigma_scale: float          # risk normalization scale (e.g. Sigma_bar*S of the instance)
+    epsilon: float              # ε of the chance constraint
     B_orig: float = 0.0         # budget de risque D'ORIGINE (avant fixations) -- features v3 seulement
 
 
 def _dantzig_like_rank(cost_free: np.ndarray, risk_proxy: np.ndarray) -> np.ndarray:
-    """Rang décroissant du ratio coût/risque, normalisé dans [0,1] -- analogue
-    du dantzig_rank de MKP (jamais un index brut, toujours un rang DÉRIVÉ)."""
+    """Decreasing rank of the cost/risk ratio, normalized to [0,1] -- analogue
+    of the dantzig_rank of MKP (never a raw index, always a DERIVED rank)."""
     n = len(cost_free)
     ratio = cost_free / np.maximum(risk_proxy, 1e-9)
     order = np.argsort(-ratio)
@@ -84,9 +84,9 @@ def _dantzig_like_rank(cost_free: np.ndarray, risk_proxy: np.ndarray) -> np.ndar
 
 
 def build_node_features(inst: CCPOResidualInstance) -> np.ndarray:
-    """Retourne un tableau (N_eligible * n_free, NODE_DIM) -- un nœud par
-    paire (scénario ÉLIGIBLE j, actif libre i). Les scénarios presolve-
-    infaisables n'ont pas de nœud (jamais soumis à zeta_solve)."""
+    """Returns an (N_eligible * n_free, NODE_DIM) array -- one node per
+    pair (ELIGIBLE scenario j, free asset i). Presolve-infeasible scenarios
+    have no node (never passed to zeta_solve)."""
     n_free, N = inst.n_free, inst.N
     eligible = np.where(~inst.infeasible)[0]
     n_elig = len(eligible)
@@ -101,7 +101,7 @@ def build_node_features(inst: CCPOResidualInstance) -> np.ndarray:
 
     dantzig = _dantzig_like_rank(inst.cost_free, np.mean(diag, axis=0) + 1e-9)
 
-    diag_mean_over_scen = diag.mean(axis=0)   # (n_free,) -- stabilité du risque idiosyncratique
+    diag_mean_over_scen = diag.mean(axis=0)   # (n_free,) -- stability of the idiosyncratic risk
     diag_std_over_scen = diag.std(axis=0)
 
     feats = np.zeros((n_elig * n_free, NODE_DIM), dtype=np.float32)
@@ -116,9 +116,9 @@ def build_node_features(inst: CCPOResidualInstance) -> np.ndarray:
         f_diag_mean_scen = diag_mean_over_scen / inst.sigma_scale
         f_diag_std_scen = diag_std_over_scen / inst.sigma_scale
         f_bres_tension = np.full(n_free, inst.B_res[j] / max(inst.sigma_scale * inst.Q_res**2, 1e-9))
-        # Terme croisé fixé×libre (cf. ccpo_sld.hpp) : nul à la racine,
-        # signale à quel point la contrainte de CET actif, pour CE scénario, a
-        # été décalée par les actifs déjà fixés actifs par l'arbre englobant.
+        # Fixed×free cross term (see ccpo_sld.hpp): zero at the root,
+        # indicates how much the constraint of THIS asset, for THIS scenario, has
+        # been shifted by the assets already fixed active by the enclosing tree.
         f_r_ext = inst.R_ext[j] / max(inst.sigma_scale * inst.U, 1e-9)
 
         feats[row:row + n_free, 0] = f_c
@@ -137,8 +137,8 @@ def build_node_features(inst: CCPOResidualInstance) -> np.ndarray:
 
 
 def _rank_desc_stable(x: np.ndarray) -> np.ndarray:
-    """Rang décroissant normalisé dans [0,1], égalités départagées par indice
-    croissant (tri STABLE -- identique à std::stable_sort côté C++)."""
+    """Decreasing rank normalized to [0,1], ties broken by increasing
+    index (STABLE sort -- identical to std::stable_sort on the C++ side)."""
     n = len(x)
     order = np.argsort(-x, kind="stable")
     rank = np.empty(n)
@@ -147,36 +147,36 @@ def _rank_desc_stable(x: np.ndarray) -> np.ndarray:
 
 
 def _pop_std(x: np.ndarray, axis: int) -> np.ndarray:
-    """Écart-type population (ddof=0), DEUX PASSES (même formule que le C++)."""
+    """Population standard deviation (ddof=0), TWO PASSES (same formula as the C++)."""
     m = x.mean(axis=axis, keepdims=True)
     return np.sqrt(((x - m) ** 2).mean(axis=axis))
 
 
 def build_node_features_v2(inst: CCPOResidualInstance) -> np.ndarray:
-    """Features v2 (NODE_DIM_V2 = 26), un nœud par (scénario ÉLIGIBLE j, actif libre i).
-    Toutes les statistiques sur les scénarios portent sur les ÉLIGIBLES seulement
-    (correctif F3). Grandeurs normalisées, invariantes par permutation (aucun index).
+    """v2 features (NODE_DIM_V2 = 26), one node per (ELIGIBLE scenario j, free asset i).
+    All statistics over the scenarios are taken over the ELIGIBLE ones only
+    (fix F3). Normalized quantities, permutation invariant (no index).
 
-    Notations : d_ji = Σ_j[i][i], cm_ji / cs_ji = moyenne / écart-type de Σ_j[i][k≠i]
-    (comme v1), q_max = max(min(U, Q_res), 0) (nombre de lots maximal d'un actif au nœud),
-    r_ji = min(q_max² d_ji / max(B_res_j, 1e-9), 10) : part du budget de risque résiduel
-    consommée par l'actif i SEUL à q_max lots (analogue de A/b_res MKP, écrêté à 10 comme
-    f_frac). Sans q_max² (v1, col. 2) le ratio valait ~4e-3 en médiane : mal conditionné.
-    Saturation (col. 13) : q_max² d_ji > B_res_j (l'actif seul à q_max sature le budget).
+    Notation: d_ji = Σ_j[i][i], cm_ji / cs_ji = mean / standard deviation of Σ_j[i][k≠i]
+    (as in v1), q_max = max(min(U, Q_res), 0) (maximum number of lots of an asset at the node),
+    r_ji = min(q_max² d_ji / max(B_res_j, 1e-9), 10): share of the residual risk budget
+    consumed by asset i ALONE at q_max lots (analogue of A/b_res in MKP, clipped at 10 as
+    f_frac). Without q_max² (v1, col. 2) the ratio had a median of ~4e-3: ill-conditioned.
+    Saturation (col. 13): q_max² d_ji > B_res_j (the asset alone at q_max saturates the budget).
 
-      0  c_i / c_scale                         13 frac_i(q_max² d_ji > B_res_j) [scénario]
-      1  d_ji / σ                              14 moyenne_{a≠b} Σ_j[a][b] / σ  [scénario]
-      2  r_ji                                  15 écart-type_{a≠b} Σ_j[a][b]/σ [scénario]
-      3  cm_ji / σ                             16 écart-type_i d_ji / σ        [scénario]
-      4  cs_ji / σ                             17 moy_E cm_·i / σ              [actif]
-      5  rang global c_i / moy_E d_·i          18 é-t_E cm_·i / σ              [actif]
-      6  moy_E d_·i / σ          [actif]       19 moy_E cs_·i / σ              [actif]
-      7  é-t_E d_·i / σ          [actif]       20 é-t_E cs_·i / σ              [actif]
-      8  B_res_j / (σ Q_res²)    [scénario]    21 moy_E r_·i                   [actif]
-      9  R_ext_ji / (σ U)                      22 é-t_E r_·i                   [actif]
-      10 min_i r_ji              [scénario]    23 moy_E R_ext_·i / (σU)        [actif]
-      11 moyenne_i r_ji          [scénario]    24 é-t_E R_ext_·i / (σU)        [actif]
-      12 écart-type_i r_ji       [scénario]    25 rang de c_i / d_ji dans le scénario j
+      0  c_i / c_scale                         13 frac_i(q_max² d_ji > B_res_j) [scenario]
+      1  d_ji / σ                              14 mean_{a≠b} Σ_j[a][b] / σ     [scenario]
+      2  r_ji                                  15 std_{a≠b} Σ_j[a][b]/σ        [scenario]
+      3  cm_ji / σ                             16 std_i d_ji / σ               [scenario]
+      4  cs_ji / σ                             17 mean_E cm_·i / σ             [asset]
+      5  global rank c_i / mean_E d_·i         18 std_E cm_·i / σ              [asset]
+      6  mean_E d_·i / σ         [asset]       19 mean_E cs_·i / σ             [asset]
+      7  std_E d_·i / σ          [asset]       20 std_E cs_·i / σ              [asset]
+      8  B_res_j / (σ Q_res²)    [scenario]    21 mean_E r_·i                  [asset]
+      9  R_ext_ji / (σ U)                      22 std_E r_·i                   [asset]
+      10 min_i r_ji              [scenario]    23 mean_E R_ext_·i / (σU)       [asset]
+      11 mean_i r_ji             [scenario]    24 std_E R_ext_·i / (σU)        [asset]
+      12 std_i r_ji              [scenario]    25 rank of c_i / d_ji within scenario j
     """
     n_free = inst.n_free
     eligible = np.where(~inst.infeasible)[0]
@@ -198,7 +198,7 @@ def build_node_features_v2(inst: CCPOResidualInstance) -> np.ndarray:
     qm2 = float(max(min(inst.U, inst.Q_res), 0)) ** 2
     r = np.minimum(qm2 * d / np.maximum(B, 1e-9)[:, None], 10.0)
 
-    # Hors-diagonale par scénario (n(n-1) entrées, les deux sens).
+    # Off-diagonal per scenario (n(n-1) entries, both directions).
     if n_free > 1:
         off = ~np.eye(n_free, dtype=bool)
         offv = S[:, off]                                   # (E, n(n-1))
@@ -243,28 +243,28 @@ def build_node_features_v2(inst: CCPOResidualInstance) -> np.ndarray:
 
 
 def build_node_features_v3(inst: CCPOResidualInstance) -> np.ndarray:
-    """Features v3 (NODE_DIM_V3 = 28) : v2 avec les normalisations de CCMKP
-    (gnn/mkp/train_SLD_sd_edit.py::build_graph). Unité de risque = budget
-    D'ORIGINE B (MKP : A/b d'origine) au lieu de σ (moyenne globale des variances).
-    Avec a_ji = U² d_ji / B (part du budget d'origine consommée par l'actif i seul
-    à U lots, analogue de f_A = A/b ; U fixe comme b, donc indépendant du nœud) :
+    """v3 features (NODE_DIM_V3 = 28): v2 with the normalizations of CCMKP
+    (gnn/mkp/train_SLD_sd_edit.py::build_graph). Risk unit = ORIGINAL budget
+    B (MKP: original A/b) instead of σ (global mean of the variances).
+    With a_ji = U² d_ji / B (share of the original budget consumed by asset i alone
+    at U lots, analogue of f_A = A/b; U fixed like b, hence independent of the node):
 
-      0  c_i / c_scale                          14 U²·moyenne_{a≠b} Σ_j[a][b] / B  [scénario]
-      1  a_ji                                   15 U²·é-t_{a≠b} Σ_j[a][b] / B      [scénario]
-      2  r_ji = min(q_max² d_ji/B_res_j, 10)    16 é-t_i a_ji                      [scénario]
-      3  U² cm_ji / B                           17 moy_E U² cm_·i / B              [actif]
-      4  U² cs_ji / B                           18 é-t_E U² cm_·i / B              [actif]
-      5  rang global c_i / moy_E d_·i           19 moy_E U² cs_·i / B              [actif]
-      6  moy_E a_·i              [actif]        20 é-t_E U² cs_·i / B              [actif]
-      7  é-t_E a_·i              [actif]        21 moy_E r_·i                      [actif]
-      8  B_res_j / B   (= f_cap MKP)            22 é-t_E r_·i                      [actif]
-      9  U·R_ext_ji / B                         23 moy_E U·R_ext_·i / B            [actif]
-      10 min_i r_ji              [scénario]     24 é-t_E U·R_ext_·i / B            [actif]
-      11 moyenne_i r_ji          [scénario]     25 rang de c_i / d_ji dans le scénario j
-      12 écart-type_i r_ji       [scénario]     26 log1p((c_i/c_scale) / a_ji)  (= f_eff MKP)
-      13 frac_i(q_max² d_ji > B_res_j)          27 1[B_res_j / B < 0.1]  (= cap_sat MKP) [scénario]
+      0  c_i / c_scale                          14 U²·mean_{a≠b} Σ_j[a][b] / B    [scenario]
+      1  a_ji                                   15 U²·std_{a≠b} Σ_j[a][b] / B     [scenario]
+      2  r_ji = min(q_max² d_ji/B_res_j, 10)    16 std_i a_ji                     [scenario]
+      3  U² cm_ji / B                           17 mean_E U² cm_·i / B            [asset]
+      4  U² cs_ji / B                           18 std_E U² cm_·i / B             [asset]
+      5  global rank c_i / mean_E d_·i          19 mean_E U² cs_·i / B            [asset]
+      6  mean_E a_·i             [asset]        20 std_E U² cs_·i / B             [asset]
+      7  std_E a_·i              [asset]        21 mean_E r_·i                    [asset]
+      8  B_res_j / B   (= MKP f_cap)            22 std_E r_·i                     [asset]
+      9  U·R_ext_ji / B                         23 mean_E U·R_ext_·i / B          [asset]
+      10 min_i r_ji              [scenario]     24 std_E U·R_ext_·i / B           [asset]
+      11 mean_i r_ji             [scenario]     25 rank of c_i / d_ji within scenario j
+      12 std_i r_ji              [scenario]     26 log1p((c_i/c_scale) / a_ji)  (= MKP f_eff)
+      13 frac_i(q_max² d_ji > B_res_j)          27 1[B_res_j / B < 0.1]  (= MKP cap_sat) [scenario]
 
-    Colonnes 2, 5, 10-13, 21-22, 25 : identiques à v2. DOIT rester identique à
+    Columns 2, 5, 10-13, 21-22, 25: identical to v2. MUST stay identical to
     ccpo_graph_cpp.hpp::build_node_features_v3_cpp."""
     n_free = inst.n_free
     eligible = np.where(~inst.infeasible)[0]
@@ -338,12 +338,12 @@ def build_node_features_v3(inst: CCPOResidualInstance) -> np.ndarray:
 
 
 def build_context_features(inst: CCPOResidualInstance, feat_version: int = 1) -> np.ndarray:
-    """Vecteur de contexte global (CONTEXT_DIM,) -- analogue des 9 features
-    de contexte de MKP, plus 2 spécifiques à CCPO (tension de cardinalité et
-    de budget de lots, absentes chez MKP).
+    """Global context vector (CONTEXT_DIM,) -- analogue of the 9 context
+    features of MKP, plus 2 specific to CCPO (cardinality tightness and
+    lot budget tightness, absent from MKP).
 
-    v3 (alignement CCMKP) : ctx[2] = min_E B_res/B (MKP : min b_res/b),
-    ctx[7] = log1p(n_elig), ctx[8] = n_elig/n_libre (MKP : N_z, scénarios libres)."""
+    v3 (CCMKP alignment): ctx[2] = min_E B_res/B (MKP: min b_res/b),
+    ctx[7] = log1p(n_elig), ctx[8] = n_elig/n_free (MKP: N_z, free scenarios)."""
     n_free, N = inst.n_free, inst.N
     n_eligible = int((~inst.infeasible).sum())
     if feat_version >= 3:
@@ -357,22 +357,22 @@ def build_context_features(inst: CCPOResidualInstance, feat_version: int = 1) ->
     return np.array([
         inst.depth / max(1, inst.n_total),                      # depth_norm
         inst.frac_fixed_active,                                  # frac_fixed
-        tightest,                                                 # tension budget de risque la + serree
-        inst.cost_fixed / inst.c_scale,                           # coût déjà fixé, normalisé
+        tightest,                                                 # tightest risk budget
+        inst.cost_fixed / inst.c_scale,                           # cost already fixed, normalized
         inst.epsilon,                                             # ε
-        (n_eligible / max(1, N)) if feat_version >= 2 else 0.0,  # v2 : fraction de scénarios éligibles (v1 : 0, réservé)
+        (n_eligible / max(1, N)) if feat_version >= 2 else 0.0,  # v2: fraction of eligible scenarios (v1: 0, reserved)
         np.log1p(n_free),                                         # log(n_libre)
         np.log1p(n_scen),                                         # log(N) (v3 : log(n_elig))
         n_scen / max(1, n_free),                                  # N/n_libre (v3 : n_elig/n_libre)
-        inst.k_res / max(1, n_free),                              # tension de cardinalité (SPÉCIFIQUE CCPO)
-        inst.Q_res / max(1, n_free * inst.U),                     # tension de budget de lots (SPÉCIFIQUE CCPO)
+        inst.k_res / max(1, n_free),                              # cardinality tightness (CCPO-SPECIFIC)
+        inst.Q_res / max(1, n_free * inst.U),                     # lot budget tightness (CCPO-SPECIFIC)
     ], dtype=np.float32)
 
 
 def build_edges(inst: CCPOResidualInstance) -> np.ndarray:
-    """Arêtes (2, n_edges) -- clique actif-actif par scénario + étoile
-    scénario-scénario ancrée sur le premier scénario éligible, à actif fixé
-    (topologie "sd_edit" de MKP, cf. docstring du module)."""
+    """Edges (2, n_edges) -- asset-asset clique per scenario + scenario-scenario
+    star centered on the first eligible scenario, for a fixed asset
+    ("sd_edit" topology of MKP, see the module docstring)."""
     n_free = inst.n_free
     eligible = np.where(~inst.infeasible)[0]
     n_elig = len(eligible)
@@ -381,21 +381,21 @@ def build_edges(inst: CCPOResidualInstance) -> np.ndarray:
 
     edges = []
 
-    # Clique actif-actif, par scénario (bloc de n_free nœuds consécutifs).
+    # Asset-asset clique, per scenario (block of n_free consecutive nodes).
     idx_pairs = np.array([(a, b) for a in range(n_free) for b in range(n_free) if a != b])
     for s in range(n_elig):
         base = s * n_free
         if len(idx_pairs) > 0:
             edges.append(np.stack([idx_pairs[:, 0] + base, idx_pairs[:, 1] + base]))
 
-    # Étoile scénario-scénario, à actif fixé : scénario 0 (du sous-ensemble
-    # éligible) relié à tous les autres, pour chaque actif i.
+    # Scenario-scenario star, for a fixed asset: scenario 0 (of the eligible
+    # subset) linked to all the others, for each asset i.
     if n_elig > 1:
         for i in range(n_free):
             anchor = 0 * n_free + i
             others = np.arange(1, n_elig) * n_free + i
             edges.append(np.stack([np.full(n_elig - 1, anchor), others]))
-            edges.append(np.stack([others, np.full(n_elig - 1, anchor)]))  # non-dirigé
+            edges.append(np.stack([others, np.full(n_elig - 1, anchor)]))  # undirected
 
     if not edges:
         return np.zeros((2, 0), dtype=np.int64)
@@ -403,12 +403,12 @@ def build_edges(inst: CCPOResidualInstance) -> np.ndarray:
 
 
 def build_edge_weights(inst: CCPOResidualInstance) -> np.ndarray:
-    """Poids d'arete (n_edges,), MEME ordre que build_edges : clique actif-actif
-    par scenario eligible -> Sigma_j[a][b]/sigma_scale (l'interaction de risque
-    entre les actifs a et b, exactement ce qui entre dans q'Sigma_j q) ; etoile
-    inter-scenarios -> 1.0. Utilise seulement si CCPOGNN(use_edge_weight=True)
-    (ablation D : goulot d'information -- les aretes
-    ne portaient aucun poids, le GNN ne voyait que des statistiques de Sigma)."""
+    """Edge weights (n_edges,), SAME order as build_edges: asset-asset clique
+    per eligible scenario -> Sigma_j[a][b]/sigma_scale (the risk interaction
+    between assets a and b, exactly what enters q'Sigma_j q); inter-scenario
+    star -> 1.0. Used only if CCPOGNN(use_edge_weight=True)
+    (ablation D: information bottleneck -- the edges
+    carried no weight, the GNN only saw statistics of Sigma)."""
     n_free = inst.n_free
     eligible = np.where(~inst.infeasible)[0]
     n_elig = len(eligible)
@@ -428,9 +428,9 @@ def build_edge_weights(inst: CCPOResidualInstance) -> np.ndarray:
 
 
 def build_edge_weights_mkp(n_free: int, n_elig: int) -> np.ndarray:
-    """Poids façon CCMKP (train_SLD_sd_edit.build_graph), MÊME ordre que build_edges :
-    clique intra-scénario 1/n_free, étoile inter-scénarios 1. Ne dépend que de
-    (n_free, n_elig) -- mis en cache côté C++ avec la topologie."""
+    """CCMKP-style weights (train_SLD_sd_edit.build_graph), SAME order as build_edges:
+    intra-scenario clique 1/n_free, inter-scenario star 1. Depends only on
+    (n_free, n_elig) -- cached on the C++ side together with the topology."""
     if n_elig == 0:
         return np.zeros(0, dtype=np.float32)
     w_clique = np.full(n_elig * n_free * (n_free - 1), 1.0 / n_free, dtype=np.float32)
@@ -439,11 +439,11 @@ def build_edge_weights_mkp(n_free: int, n_elig: int) -> np.ndarray:
 
 
 def build_graph(inst: CCPOResidualInstance, feat_version: int = 1, edge_mode: str = "sigma") -> Data:
-    """Assemble un objet torch_geometric.data.Data prêt pour le GNN.
+    """Assembles a torch_geometric.data.Data object ready for the GNN.
 
-    feat_version : 1 (10 features, modèles existants) | 2 (NODE_DIM_V2) | 3 (NODE_DIM_V3).
-    edge_mode : poids stockés dans data.edge_weight -- "sigma" (défaut historique,
-    ignoré si le modèle a use_edge_weight=False), "mkp" ou "none"."""
+    feat_version: 1 (10 features, existing models) | 2 (NODE_DIM_V2) | 3 (NODE_DIM_V3).
+    edge_mode: weights stored in data.edge_weight -- "sigma" (historical default,
+    ignored if the model has use_edge_weight=False), "mkp" or "none"."""
     x = torch.from_numpy(build_node_features(inst) if feat_version == 1
                          else build_node_features_v2(inst) if feat_version == 2
                          else build_node_features_v3(inst))

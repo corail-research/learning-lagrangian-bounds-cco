@@ -1,11 +1,11 @@
 #!/bin/bash
-# collect/ccpo/run_collect_ccpo.sh — Collecte des nœuds B&B CCPO pour l'entraînement du GNN
-# (collect_ccpo_samples.py : n ∈ {6, 8, 10} × N ∈ {20, 50, 100}, 300 nœuds max par instance).
-# Un seul processus ; plusieurs jours au total. Reprise : resoumettre le même script, la
-# progression de chaque cellule est gardée dans OUT_DIR/_progress_n*_N*.json.
+# collect/ccpo/run_collect_ccpo.sh — Collection of the CCPO B&B nodes used to train the GNN
+# (collect_ccpo_samples.py: n ∈ {6, 8, 10} × N ∈ {20, 50, 100}, at most 300 nodes per instance).
+# A single process; several days in total. Restart: resubmit the same script, the
+# progress of each cell is kept in OUT_DIR/_progress_n*_N*.json.
 #
-# Prérequis : build (cmake --build build), qui fournit build/solver_bab/bab_ccpo_collect.
-# Soumettre depuis la racine du dépôt :
+# Prerequisite: build (cmake --build build), which provides build/solver_bab/bab_ccpo_collect.
+# Submit from the repository root:
 #   sbatch --export=ALL,OUT_DIR=$SCRATCH/ccpo_collect collect/ccpo/run_collect_ccpo.sh
 
 #SBATCH --account=def-qcappart

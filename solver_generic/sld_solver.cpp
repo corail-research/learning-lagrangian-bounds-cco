@@ -1,18 +1,18 @@
 /*
- * sld_solver.cpp — Corps générique de l'algorithme SLD.
+ * sld_solver.cpp — Generic body of the SLD algorithm.
  *
- * Paramétrisé via SLDProblem : aucune connaissance du problème ici —
- * uniquement solve_theta et solve_zeta.
+ * Parameterized through SLDProblem: no knowledge of the problem here —
+ * only solve_theta and solve_zeta.
  *
- * Structure par itération :
- *   (A) coûts lagrangiens : cost_i = c + λ_i/p_i − Λ_sum
- *   (B) θ_i et ζ_i via SLDProblem::solve_theta / solve_zeta
- *   (C) knapsack glouton sur y
+ * Structure per iteration:
+ *   (A) Lagrangian costs: cost_i = c + λ_i/p_i − Λ_sum
+ *   (B) θ_i and ζ_i through SLDProblem::solve_theta / solve_zeta
+ *   (C) greedy knapsack over y
  *   (D) L1 = Σ p_i θ_i − knapsack_val
  *   (E) x̄ = Σ_i p_i x_i*
- *   (F) sous-gradient g_i = x_i* − x̄
- *   (G) critères d'arrêt
- *   (H) pas de descente + mise à jour λ_i += step · (x̄ − x_i*)
+ *   (F) subgradient g_i = x_i* − x̄
+ *   (G) stopping criteria
+ *   (H) descent step + update λ_i += step · (x̄ − x_i*)
  */
 
 #include "sld_solver.hpp"
@@ -46,7 +46,7 @@ knapsack_min(const Vec1d& delta, const Vec1d& p, double eps)
     return {z, val};
 }
 
-// ── Solveur générique ─────────────────────────────────────────────────────────
+// ── Generic solver ────────────────────────────────────────────────────────────
 SLDResult solve_sld(
     SLDProblem& problem,
     int T, int log_interval, bool verbose,
@@ -71,7 +71,7 @@ SLDResult solve_sld(
     gnorm_vec.reserve(convergence.capacity());
     zchanges_vec.reserve(convergence.capacity());
 
-    // État pour abs_tol / abs_patience
+    // State for abs_tol / abs_patience
     double best_at_patience_start = +1e18;
     int    stale_iters             = 0;
 
@@ -79,7 +79,7 @@ SLDResult solve_sld(
     auto  t0 = std::chrono::high_resolution_clock::now();
     int   iters_run = 0;
 
-    // Buffers réutilisés à chaque itération
+    // Buffers reused at each iteration
     Vec1d Lambda_sum(d);
     Vec1d theta_vals(N), delta_vals(N);
     Vec2d x_theta(N, Vec1d(d)), x_zeta(N, Vec1d(d));
@@ -94,10 +94,10 @@ SLDResult solve_sld(
             for (int k = 0; k < d; ++k)
                 Lambda_sum[k] += lam[i][k];
 
-        // ── (B) θ_i et ζ_i ──────────────────────────────────────────────────
-        // Indépendant par scénario i : parallélisable. cost_i est déclaré DANS
-        // la boucle (une instance par itération, pas de buffer partagé) pour
-        // rester correct sous #pragma omp parallel for.
+        // ── (B) θ_i and ζ_i ─────────────────────────────────────────────────
+        // Independent per scenario i: parallelizable. cost_i is declared INSIDE
+        // the loop (one instance per iteration, no shared buffer) to
+        // stay correct under #pragma omp parallel for.
         #pragma omp parallel for schedule(dynamic)
         for (int i = 0; i < N; ++i) {
             Vec1d cost_i(d);
@@ -113,7 +113,7 @@ SLDResult solve_sld(
             x_zeta[i]     = std::move(xz);
         }
 
-        // ── (C) Knapsack sur y ───────────────────────────────────────────────
+        // ── (C) Knapsack over y ──────────────────────────────────────────────
         double knapsack_val;
         std::tie(y_star, knapsack_val) = knapsack_min(delta_vals, p, eps);
 
@@ -131,7 +131,7 @@ SLDResult solve_sld(
                 x_bar[k] += p[i] * xi[k];
         }
 
-        // ── (F) Sous-gradient et norme ───────────────────────────────────────
+        // ── (F) Subgradient and norm ─────────────────────────────────────────
         double gnorm_sq = 0.0;
         for (int i = 0; i < N; ++i) {
             const Vec1d& xi = (y_star[i] > 0.5) ? x_zeta[i] : x_theta[i];
@@ -141,7 +141,7 @@ SLDResult solve_sld(
             }
         }
 
-        // ── (G) Logging et critères d'arrêt ─────────────────────────────────
+        // ── (G) Logging and stopping criteria ────────────────────────────────
         if (log_interval > 0 && t % log_interval == 0) {
             auto now = std::chrono::high_resolution_clock::now();
             convergence.push_back(L1);
@@ -166,8 +166,8 @@ SLDResult solve_sld(
             if (impr / std::max(std::abs(best_upper), 1e-10) < rel_tol) break;
             best_at_tol_check = best_upper;
         }
-        // Critère patience absolu : arrêt si best_upper ne s'améliore pas de abs_tol
-        // pendant abs_patience itérations consécutives.
+        // Absolute patience criterion: stop if best_upper does not improve by abs_tol
+        // during abs_patience consecutive iterations.
         if (abs_tol > 0.0 && abs_patience > 0) {
             if (best_at_patience_start - best_upper >= abs_tol) {
                 best_at_patience_start = best_upper;
@@ -176,17 +176,17 @@ SLDResult solve_sld(
                 break;
             }
         }
-        // Arrêt anticipé : comparaison à une borne déjà connue (ex. forward
-        // GNN root) — cf. doc sur target_bound (sld_solver.hpp). Placé APRÈS
-        // le bloc de logging (G) pour que l'itération de croisement reste
-        // dans convergence (nécessaire pour retrouver t* en aval).
-        // Garde target_bound < 1e17 (même idiome que v_lower > -1e17 plus
-        // bas) : SANS cette garde, la valeur "désactivé" (1e18 par défaut)
-        // déclenchait l'arrêt dès la 1ère itération — best_upper <= 1e18 est
-        // trivialement vrai dès que best_upper devient fini.
+        // Early stop: comparison with an already known bound (e.g. root GNN
+        // forward) — see the doc of target_bound (sld_solver.hpp). Placed AFTER
+        // the logging block (G) so that the crossing iteration stays
+        // in convergence (needed to recover t* downstream).
+        // Guard target_bound < 1e17 (same idiom as v_lower > -1e17
+        // below): WITHOUT this guard, the "disabled" value (1e18 by default)
+        // triggered the stop at the 1st iteration — best_upper <= 1e18 is
+        // trivially true as soon as best_upper becomes finite.
         if (target_bound < 1e17 && best_upper <= target_bound) break;
 
-        // ── (H) Pas de descente + mise à jour λ ─────────────────────────────
+        // ── (H) Descent step + update of λ ──────────────────────────────────
         double step;
         if (v_lower > -1e17 && gnorm_sq > 1e-14) {
             double gap = L1 - v_lower;

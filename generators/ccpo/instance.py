@@ -1,20 +1,20 @@
 """
-instance.py — Tirage de l'instance mère CCPO.
+instance.py — Draw of the CCPO mother instance.
 
-Modèle à un facteur, paramétré par fraction de variance expliquée :
+One-factor model, parameterized by the fraction of explained variance:
 
     beta_i = sigma_i * sqrt(h_i) / sigma_f
     psi_i  = (1 - h_i) * sigma_i**2
     Sigma  = sigma_f**2 * outer(beta, beta) + diag(psi)
 
-`psi_i > 0` est garanti par construction dès que `h_i < 1` — aucun rejet-retirage requis
-sur ce point (contrairement à une paramétrisation directe par chargements bruts).
+`psi_i > 0` is guaranteed by construction as soon as `h_i < 1` — no rejection sampling needed
+for this (unlike a direct parameterization by raw loadings).
 
-`sigma_f` est fixe par défaut (non identifiable indépendamment de `beta`, cf. README.md
-pour la dérivation de 0.0335) : exposé en paramètre pour traçabilité, pas pour être
-varié sans revalider les statistiques cibles (tests/test_instance.py).
+`sigma_f` is fixed by default (not identifiable independently of `beta`, see README.md
+for the derivation of 0.0335): exposed as a parameter for traceability, not to be
+varied without revalidating the target statistics (tests/test_instance.py).
 
-Ce module ne couvre que l'instance mère ; la perturbation en scénarios est dans scenarios.py.
+This module only covers the mother instance; the scenario perturbation is in scenarios.py.
 """
 
 from __future__ import annotations
@@ -37,9 +37,9 @@ def _truncated_lognormal(
     max_tries: int = 100,
 ) -> np.ndarray:
     """
-    Log-normale de médiane `median` et forme `s`, tronquée à [lo, hi] par rejet-retirage.
+    Log-normal with median `median` and shape `s`, truncated to [lo, hi] by rejection sampling.
 
-    mu = ln(median) : la médiane d'une LogNormale(mu, s) vaut exp(mu) par définition.
+    mu = ln(median): the median of a LogNormal(mu, s) is exp(mu) by definition.
     """
     if not (0 < lo < hi):
         raise ValueError(f"bornes invalides: lo={lo}, hi={hi}")
@@ -67,11 +67,11 @@ def _induce_rank_correlation(
     rng: np.random.Generator, x: np.ndarray, y: np.ndarray, rho: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Réordonne (x, y) — sans toucher à leurs marginales — pour induire une corrélation de
-    rang (Spearman) approximativement égale à `rho`. Méthode d'Iman-Conover : on tire des
-    scores gaussiens corrélés (rho), et on réordonne x/y selon le rang de ces scores.
+    Reorders (x, y) — without touching their marginals — to induce a rank
+    correlation (Spearman) approximately equal to `rho`. Iman-Conover method: draw
+    correlated Gaussian scores (rho), and reorder x/y by the rank of these scores.
 
-    rho == 0.0 : no-op, x et y sont retournés inchangés (ordre de tirage original).
+    rho == 0.0: no-op, x and y are returned unchanged (original draw order).
     """
     if rho == 0.0:
         return x, y
@@ -91,20 +91,20 @@ def _induce_rank_correlation(
 
 @dataclass
 class MotherInstance:
-    """Instance mère CCPO : rendements espérés et covariance à facteur unique."""
+    """CCPO mother instance: expected returns and single-factor covariance."""
 
     n: int
     sigma_f: float
-    sigma: np.ndarray  # (n,) volatilités
-    h: np.ndarray  # (n,) fraction de variance expliquée par le facteur commun
-    c: np.ndarray  # (n,) rendements espérés
-    beta: np.ndarray  # (n,) chargements sur le facteur
+    sigma: np.ndarray  # (n,) volatilities
+    h: np.ndarray  # (n,) fraction of variance explained by the common factor
+    c: np.ndarray  # (n,) expected returns
+    beta: np.ndarray  # (n,) loadings on the factor
     psi: np.ndarray  # (n,) variances idiosyncratiques
     Sigma: np.ndarray  # (n, n) matrice de covariance
 
     @property
     def rho_bar(self) -> float:
-        """Corrélation moyenne hors diagonale (theoriquement rho_ij = sqrt(h_i h_j))."""
+        """Mean off-diagonal correlation (theoretically rho_ij = sqrt(h_i h_j))."""
         d = np.sqrt(np.diag(self.Sigma))
         corr = self.Sigma / np.outer(d, d)
         mask = ~np.eye(self.n, dtype=bool)
@@ -120,7 +120,7 @@ class MotherInstance:
 
     @property
     def Sigma_bar(self) -> float:
-        """Moyenne de toutes les entrées de Sigma, diagonale incluse (sert au budget de risque B, cf. discretize.py)."""
+        """Mean of all entries of Sigma, diagonal included (used for the risk budget B, see discretize.py)."""
         return float(self.Sigma.mean())
 
 
@@ -139,10 +139,10 @@ def draw_mother_instance(
     c_bounds: tuple[float, float] = (1.0e-4, 1.2e-2),
 ) -> MotherInstance:
     """
-    Tire une instance mère CCPO à `n` actifs.
+    Draws a CCPO mother instance with `n` assets.
 
-    `capm_alignment` (rho, 0 dans toutes les expériences) induit une
-    corrélation de rang entre `c_i` et `h_i` via `_induce_rank_correlation`.
+    `capm_alignment` (rho, 0 in all experiments) induces a
+    rank correlation between `c_i` and `h_i` via `_induce_rank_correlation`.
     """
     if not (-1.0 < capm_alignment < 1.0):
         raise ValueError(f"capm_alignment doit être dans (-1, 1), reçu {capm_alignment}")

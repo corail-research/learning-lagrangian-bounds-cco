@@ -1,19 +1,19 @@
 #!/bin/bash
-# gnn/ccpo/run_train_ccpo.sh — Entraînement du GNN CCPO de l'article (models/ccpo/) :
-# features v3 + poids d'arêtes façon CCMKP, hidden 128, lr 3e-4 (montée 2 epochs puis cosinus → 1e-5),
-# batch 32, max_norm 0,5 (clip par exemple), perte abs, préchauffage supervisé (300 exemples, T = 30,
-# 10 epochs), 200 epochs. Train : ~8 000 nœuds sélectionnés, moins les nœuds au sous-arbre prouvé
-# infaisable (--exclude_nodes), plus les nœuds faisables complémentaires (--extra_nodes_dir) ; VAL fixe.
-# CPU seul (32 évaluations du Lagrangien en parallèle × 12 threads OpenMP) : ~2,6 min par epoch.
-# Reprise automatique depuis le dernier checkpoint : resoumettre la même commande.
+# gnn/ccpo/run_train_ccpo.sh — Training of the CCPO GNN of the paper (models/ccpo/):
+# v3 features + CCMKP-style edge weights, hidden 128, lr 3e-4 (2-epoch ramp-up then cosine → 1e-5),
+# batch 32, max_norm 0.5 (per-example clipping), abs loss, supervised warm-up (300 examples, T = 30,
+# 10 epochs), 200 epochs. Train: ~8 000 selected nodes, minus the nodes whose subtree is proven
+# infeasible (--exclude_nodes), plus the complementary feasible nodes (--extra_nodes_dir); fixed VAL.
+# CPU only (32 Lagrangian evaluations in parallel × 12 OpenMP threads): ~2.6 min per epoch.
+# Automatic restart from the last checkpoint: resubmit the same command.
 #
-# Données (cf. gnn/ccpo/README.md) :
-#   DATA_DIR  jeu curaté à drapeaux exacts (collect/ccpo/recompute_presolve_flags.py)
-#   LABELS    étiquettes de faisabilité des sous-arbres (gnn/ccpo/find_infeasible_nodes.py)
-#   EXTRA     nœuds faisables complémentaires (collect/ccpo/build_extra_feasible_nodes.py)
-# Soumettre depuis la racine du dépôt (nœud de calcul CPU entier) :
+# Data (see gnn/ccpo/README.md):
+#   DATA_DIR  curated set with exact flags (collect/ccpo/recompute_presolve_flags.py)
+#   LABELS    feasibility labels of the subtrees (gnn/ccpo/find_infeasible_nodes.py)
+#   EXTRA     complementary feasible nodes (collect/ccpo/build_extra_feasible_nodes.py)
+# Submit from the repository root (whole CPU compute node):
 #   sbatch --export=ALL,DATA_DIR=...,LABELS=...,EXTRA=...,OUT_DIR=... gnn/ccpo/run_train_ccpo.sh
-#   (SMOKE=1 : run minuscule de contrôle)
+#   (SMOKE=1: tiny check run)
 
 #SBATCH --account=def-qcappart
 #SBATCH --job-name=train_ccpo

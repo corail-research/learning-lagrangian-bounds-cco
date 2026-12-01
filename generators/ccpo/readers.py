@@ -1,8 +1,8 @@
 """
-readers.py — Lecteur indépendant du format texte (cf. writers.py).
+readers.py — Independent reader of the text format (see writers.py).
 
-Écrit sans réutiliser les structures internes de `writers.py` (au-delà du format texte
-lui-même) : sert de "lecteur indépendant" pour le test de parsing croisé (tests/test_writers.py).
+Written without reusing the internal structures of `writers.py` (beyond the text format
+itself): serves as an "independent reader" for the cross-parsing test (tests/test_writers.py).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def read_instance_txt(path: Path) -> dict:
 
 
 def read_scenarios_txt(path: Path, n: int, N: int) -> tuple[np.ndarray, np.ndarray]:
-    """Reconstruit (psi_int, Sigma_int) à partir de scenarios.txt (ou .txt.gz)."""
+    """Rebuilds (psi_int, Sigma_int) from scenarios.txt (or .txt.gz)."""
     path = Path(path)
     if path.suffix == ".gz":
         with gzip.open(path, "rt") as f:

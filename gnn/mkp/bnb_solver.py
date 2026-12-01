@@ -1,8 +1,8 @@
 """
-bnb_solver.py — Wrapper ctypes pour solve_zeta_batch (C++).
+bnb_solver.py — ctypes wrapper for solve_zeta_batch (C++).
 
-Compile bnb_solver.cpp automatiquement si le .so est absent ou plus récent.
-Utilisé par lagrangian_sld() et verify_sld() (train_SLD_sd_edit.py) et par lagrangian_dld() (train_DLD_sd_edit.py).
+Compiles bnb_solver.cpp automatically if the .so is missing or older.
+Used by lagrangian_sld() and verify_sld() (train_SLD_sd_edit.py) and by lagrangian_dld() (train_DLD_sd_edit.py).
 """
 
 import ctypes
@@ -30,7 +30,7 @@ def _compile():
         capture_output=True, text=True,
     )
     if result.returncode != 0:
-        # Fallback sans OpenMP si le compilateur ne le supporte pas
+        # Fallback without OpenMP if the compiler does not support it
         result = subprocess.run(
             ["g++", "-O3", "-std=c++17", "-shared", "-fPIC",
              "-o", _SO_PATH, _CPP_PATH],
@@ -66,7 +66,7 @@ def solve_zeta_batch(
     A_np:     np.ndarray,   # (N_z, m, n_g) float64
     b_res_np: np.ndarray,   # (N_z, m) float64
 ) -> np.ndarray:            # (N_z, n_g) float32
-    """Résout N_z sous-problèmes ζ (knapsack B&B) en C++."""
+    """Solves N_z ζ subproblems (knapsack B&B) in C++."""
     lib = _load()
     N_z, n_g = cost_np.shape
     m = b_res_np.shape[1]

@@ -1,14 +1,14 @@
 /*
- * mkp_problem_bnb_surrogate.cpp — solve_zeta par Branch-and-Bound exact,
- * borne surrogate (cf. mkp_surrogate_bound.hpp).
+ * mkp_problem_bnb_surrogate.cpp — solve_zeta by exact Branch-and-Bound,
+ * surrogate bound (see mkp_surrogate_bound.hpp).
  *
- * Squelette de recherche IDENTIQUE à mkp_problem_bnb.cpp (mêmes items "libres"
- * auto-inclus, même style de remplissage glouton fractionnaire pour la borne)
- * — seules changent : (a) la fonction de borne (agrégée au lieu de
- * min-par-dimension), (b) l'ordre de branchement, qui suit maintenant le tri
- * par ratio agrégé (prep.active_sorted) au lieu du tri "surrogate décroissant"
- * ad hoc de MKPProblemBnB — les deux sont conceptuellement proches, mais ici
- * le MÊME tri sert à la fois pour l'ordre de branchement et pour la borne.
+ * Search skeleton IDENTICAL to mkp_problem_bnb.cpp (same "free" items
+ * auto-included, same greedy fractional filling style for the bound)
+ * — only (a) the bound function (aggregated instead of
+ * min-per-dimension) and (b) the branching order change, the latter now following the sort
+ * by aggregated ratio (prep.active_sorted) instead of the ad hoc "decreasing surrogate"
+ * sort of MKPProblemBnB — the two are conceptually close, but here
+ * the SAME sort is used both for the branching order and for the bound.
  */
 
 #include "mkp_problem_bnb_surrogate.hpp"
@@ -19,7 +19,7 @@
 namespace {
 
 struct MkpBnBSurr {
-    const MkpSurrogatePrep* prep;   // active_sorted/agg_w_sorted = ordre de branchement ET de borne
+    const MkpSurrogatePrep* prep;   // active_sorted/agg_w_sorted = branching AND bounding order
     const Vec1d*            cost;
     int na, m;
     double best_val;

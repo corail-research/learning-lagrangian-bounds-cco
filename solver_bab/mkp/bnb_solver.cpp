@@ -1,11 +1,11 @@
 /*
- * bnb_solver.cpp — Solveur B&B standalone pour le sous-problème ζ du MKP.
+ * bnb_solver.cpp — Standalone B&B solver for the ζ subproblem of MKP.
  *
- * Algorithme identique à mkp_problem_bnb.cpp (solver_generic/mkp/).
- * Aucune dépendance externe (pas d'OR-Tools, pas de pybind11).
- * Interface C exportée pour ctypes Python.
+ * Algorithm identical to mkp_problem_bnb.cpp (solver_generic/mkp/).
+ * No external dependency (no OR-Tools, no pybind11).
+ * C interface exported for Python ctypes.
  *
- * Compilation :
+ * Compilation:
  *   g++ -O3 -std=c++17 -shared -fPIC -o bnb_solver.so bnb_solver.cpp
  */
 
@@ -17,22 +17,22 @@
 #include <omp.h>
 #endif
 
-// ── Algorithme B&B ────────────────────────────────────────────────────────────
+// ── B&B algorithm ─────────────────────────────────────────────────────────────
 //
-// Pour un scénario i (n_g variables libres, m contraintes, capacités résiduelles b_i) :
+// For a scenario i (n_g free variables, m constraints, residual capacities b_i):
 //   max  cost^T x   s.t.  A_i x <= b_i,  x in {0,1}^n_g
-// Borne supérieure LP par colonne (Dantzig) sur chaque dimension, min sur les m.
+// LP upper bound per column (Dantzig) on each dimension, min over the m.
 
 namespace {
 
 struct MkpBnB {
-    const int*    active;  // indices des variables actives dans [0, n_g)
-    const double* cost;    // coûts lagrangiens (n_g,)
-    const double* A_i;     // matrice (m, n_g) row-major pour le scénario i
+    const int*    active;  // indices of the active variables in [0, n_g)
+    const double* cost;    // Lagrangian costs (n_g,)
+    const double* A_i;     // (m, n_g) row-major matrix for scenario i
     int na, m, n_g;
     double best_val;
     std::vector<int8_t> x_bits, best_x_bits;
-    std::vector<std::vector<int>> sort_j;  // ordre des actifs par ratio c/A pour chaque dim j
+    std::vector<std::vector<int>> sort_j;  // order of the active variables by ratio c/A for each dim j
 
     double lp_j(int j, int idx, double cap_j, double val) const {
         double v = val;
@@ -79,11 +79,11 @@ struct MkpBnB {
     }
 };
 
-// Résout le B&B pour un scénario.
-// cost_i  : (n_g,) — coûts lagrangiens (déjà detach du graphe de calcul)
-// A_i     : (m, n_g) row-major — contraintes du scénario
-// b_i     : (m,) — capacités résiduelles
-// x_out_i : (n_g,) — résultat binaire, pré-initialisé à 0
+// Solves the B&B for one scenario.
+// cost_i  : (n_g,) — Lagrangian costs (already detached from the computation graph)
+// A_i     : (m, n_g) row-major — constraints of the scenario
+// b_i     : (m,) — residual capacities
+// x_out_i : (n_g,) — binary result, pre-initialized to 0
 static void solve_one(
     int n_g, int m,
     const double* cost_i,
@@ -106,7 +106,7 @@ static void solve_one(
 
     if (active.empty()) return;
 
-    // Tri surrogate décroissant (ratio coût / utilisation normalisée)
+    // Decreasing surrogate sort (cost / normalized usage ratio)
     std::sort(active.begin(), active.end(), [&](int a, int b_idx) {
         double wa = 0.0, wb = 0.0;
         for (int j = 0; j < m; ++j) {
@@ -122,7 +122,7 @@ static void solve_one(
 
     int na = static_cast<int>(active.size());
 
-    // Ordre des actifs par ratio c[k]/A[j,k] pour chaque dimension j (LP bound)
+    // Order of the active variables by ratio c[k]/A[j,k] for each dimension j (LP bound)
     std::vector<std::vector<int>> sort_j(m, std::vector<int>(na));
     for (int j = 0; j < m; ++j) {
         std::iota(sort_j[j].begin(), sort_j[j].end(), 0);
@@ -151,24 +151,24 @@ static void solve_one(
         if (bb.best_x_bits[ki]) x_out_i[active[ki]] = 1.0;
 }
 
-// ── Variante surrogate (borne agrégée Σ_j u_j·A_i[j][k], u_j = 1/b_i[j], au
-// lieu du minimum de m relaxations séparées) — port fidèle de
-// solver_generic/mkp/mkp_surrogate_bound.hpp dans le style tableaux plats de
-// ce fichier. ζ_i retourne EXACTEMENT la même valeur que solve_one (seule la
-// preuve d'optimalité interne diffère) — validé dans le vrai B&B SLD
-// séquentiel (gecode_bab.hpp, MKPProblemBnBSurrogate) : mêmes nœuds/objectif,
-// ×2.25 plus rapide (n=20/N=100).
+// ── Surrogate variant (aggregated bound Σ_j u_j·A_i[j][k], u_j = 1/b_i[j], instead
+// of the minimum of m separate relaxations) — faithful port of
+// solver_generic/mkp/mkp_surrogate_bound.hpp in the flat-array style of
+// this file. ζ_i returns EXACTLY the same value as solve_one (only the
+// internal optimality proof differs) — validated in the actual sequential SLD
+// B&B (gecode_bab.hpp, MKPProblemBnBSurrogate): same nodes/objective,
+// ×2.25 faster (n=20/N=100).
 //
-// Simplification par rapport à solve_one : PAS de sort_j par dimension — un
-// seul tri agrégé sert à la fois de borne ET d'ordre de branchement (comme
-// mkp_problem_bnb_surrogate.cpp), donc pas de "if (ki < idx) continue" : les
-// positions idx..na-1 dans active/agg_w (déjà triés) sont exactement les
-// items non décidés.
+// Simplification with respect to solve_one: NO sort_j per dimension — a
+// single aggregated sort serves both as bound AND as branching order (as
+// mkp_problem_bnb_surrogate.cpp), hence no "if (ki < idx) continue": the
+// positions idx..na-1 in active/agg_w (already sorted) are exactly the
+// undecided items.
 
 struct MkpBnBSurr {
-    const int*    active;  // indices des variables actives dans [0, n_g), triés par ratio agrégé décroissant
-    const double* cost;    // coûts lagrangiens (n_g,), indexé par indice ORIGINAL
-    const double* agg_w;   // poids agrégé, ALIGNÉ sur active (agg_w[pos] = poids de active[pos])
+    const int*    active;  // indices of the active variables in [0, n_g), sorted by decreasing aggregated ratio
+    const double* cost;    // Lagrangian costs (n_g,), indexed by ORIGINAL index
+    const double* agg_w;   // aggregated weight, ALIGNED with active (agg_w[pos] = weight of active[pos])
     const double* u;       // poids par dimension (m,), u[j] = 1/b_i[j]
     const double* A_i;     // matrice (m, n_g) row-major, comme MkpBnB
     int na, m, n_g;
@@ -248,8 +248,8 @@ static void solve_one_surrogate(
         agg_w[idx] = w;
     }
 
-    // Tri par ratio cost/agg_w décroissant — sert à la fois d'ordre de
-    // branchement et d'ordre de remplissage glouton pour bound().
+    // Sort by decreasing ratio cost/agg_w — serves both as branching
+    // order and as greedy filling order for bound().
     std::vector<int> order(na);
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&](int a, int b_idx) {
@@ -289,16 +289,16 @@ static void solve_one_surrogate(
 extern "C" {
 
 /*
- * solve_zeta_batch — résout N_z sous-problèmes ζ indépendants.
+ * solve_zeta_batch — solves N_z independent ζ subproblems.
  *
- * Paramètres (tous C-contiguous, row-major) :
- *   N_z    : nombre de scénarios libres
- *   m      : nombre de contraintes par scénario
- *   n_g    : nombre de variables libres
- *   cost   : (N_z, n_g) float64 — coûts lagrangiens
- *   A      : (N_z, m, n_g) float64 — matrices de contraintes
- *   b_res  : (N_z, m) float64 — capacités résiduelles
- *   x_out  : (N_z, n_g) float64 — solutions binaires (sortie, pré-initialisée à 0)
+ * Parameters (all C-contiguous, row-major):
+ *   N_z    : number of free scenarios
+ *   m      : number of constraints per scenario
+ *   n_g    : number of free variables
+ *   cost   : (N_z, n_g) float64 — Lagrangian costs
+ *   A      : (N_z, m, n_g) float64 — constraint matrices
+ *   b_res  : (N_z, m) float64 — residual capacities
+ *   x_out  : (N_z, n_g) float64 — binary solutions (output, pre-initialized to 0)
  */
 void solve_zeta_batch(
     int N_z, int m, int n_g,
@@ -321,13 +321,13 @@ void solve_zeta_batch(
 }
 
 /*
- * solve_zeta_batch_surrogate — même contrat que solve_zeta_batch (mêmes
- * paramètres, même valeur ζ_i retournée EXACTEMENT), mais borne de
- * branchement agrégée (surrogate) au lieu du minimum de m relaxations
- * séparées — cf. MkpBnBSurr ci-dessus. Fonction séparée, PAS un paramètre
- * ajouté à solve_zeta_batch : ne change rien pour les appelants existants
- * (scripts d'entraînement Python via ctypes, backends GNN natifs non batché/
- * AOTInductor).
+ * solve_zeta_batch_surrogate — same contract as solve_zeta_batch (same
+ * parameters, EXACTLY the same returned value ζ_i), but aggregated (surrogate)
+ * branching bound instead of the minimum of m separate
+ * relaxations — see MkpBnBSurr above. Separate function, NOT a parameter
+ * added to solve_zeta_batch: changes nothing for the existing callers
+ * (Python training scripts through ctypes, native non-batched/
+ * AOTInductor GNN backends).
  */
 void solve_zeta_batch_surrogate(
     int N_z, int m, int n_g,

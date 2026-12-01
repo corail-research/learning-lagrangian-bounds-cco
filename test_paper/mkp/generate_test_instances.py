@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
-Génère les 120 instances CC-MKP de test de l'article (communes aux campagnes REF, LD,
-LD0 et GNN vs sous-gradient).
+Generates the 120 CC-MKP test instances of the paper (shared by the REF, LD,
+LD0 and GNN vs subgradient campaigns).
 
-Grille : n ∈ {15, 20, 25, 30} × N ∈ {100, 500, 1000}, m = 5, graines 43..52
-(10 instances par cellule). Même générateur que la collecte d'entraînement
-(generators/mkp/pisinger.py::generate_song_tempfile : instance Pisinger
-weakly_correlated, R = 1000, alpha = 0.5, scénarios de Song et al.).
-ε = 0,1 n'est pas dans les fichiers : c'est un paramètre du solveur.
+Grid: n ∈ {15, 20, 25, 30} × N ∈ {100, 500, 1000}, m = 5, seeds 43..52
+(10 instances per cell). Same generator as the training collection
+(generators/mkp/pisinger.py::generate_song_tempfile: Pisinger instance
+weakly_correlated, R = 1000, alpha = 0.5, scenarios of Song et al.).
+ε = 0.1 is not in the files: it is a solver parameter.
 
-La génération est déterministe ; les md5 attendus sont dans instances_md5.txt
-(vérification : cd <sortie> && md5sum -c <dépôt>/test_paper/mkp/instances_md5.txt).
+Generation is deterministic; the expected md5 are in instances_md5.txt
+(check: cd <output> && md5sum -c <repository>/test_paper/mkp/instances_md5.txt).
 
-Usage (depuis la racine du dépôt) :
-  python3 test_paper/mkp/generate_test_instances.py [dossier_sortie]
-  (défaut : test_paper/mkp/instances/)
+Usage (from the repository root):
+  python3 test_paper/mkp/generate_test_instances.py [output_folder]
+  (default: test_paper/mkp/instances/)
 """
 import shutil
 import sys

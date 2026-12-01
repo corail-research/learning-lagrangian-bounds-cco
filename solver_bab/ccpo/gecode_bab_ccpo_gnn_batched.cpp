@@ -1,9 +1,9 @@
 /*
- * gecode_bab_ccpo_gnn_batched.cpp — cf. gecode_bab_ccpo_gnn_batched.hpp.
+ * gecode_bab_ccpo_gnn_batched.cpp — see gecode_bab_ccpo_gnn_batched.hpp.
  *
- * Boucle DFS dérivée de solve_gecode_bab_ccpo (gecode_bab_ccpo.cpp), avec
- * bucketing par n_free et flush batché (mirroir de
- * solve_gecode_bab_mkp_gnn_batched, côté MKP).
+ * DFS loop derived from solve_gecode_bab_ccpo (gecode_bab_ccpo.cpp), with
+ * bucketing by n_free and batched flush (mirror of
+ * solve_gecode_bab_mkp_gnn_batched, on the MKP side).
  */
 
 #include "gecode_bab_ccpo_gnn_batched.hpp"
@@ -18,8 +18,8 @@
 
 namespace {
 
-// Mêmes définitions que gnn/ccpo/train_ccpo_gnn.py::instance_scales (le GNN
-// a été entraîné avec ces échelles -- DOIT rester synchronisé).
+// Same definitions as gnn/ccpo/train_ccpo_gnn.py::instance_scales (the GNN
+// was trained with these scales -- MUST stay in sync).
 void compute_scales(const CCPOSharedData& d, double& c_scale, double& sigma_scale) {
     int cmax = 0;
     for (int v : d.c_int) cmax = std::max(cmax, std::abs(v));
@@ -90,7 +90,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
 
     int64_t nodes = 0, fails = 0, max_depth = 0, incumbent_impr = 0;
     int64_t n_flushes = 0, fill_sum = 0;
-    double  first_level_ub = -std::numeric_limits<double>::infinity();   // borne du 1er niveau (cf. CCPOGNNBatchedResult)
+    double  first_level_ub = -std::numeric_limits<double>::infinity();   // first-level bound (see CCPOGNNBatchedResult)
     int64_t first_level_n = 0;
     bool   has_incumbent = greedy.feasible;
     double best_val      = greedy.feasible ? greedy.value : -1.0;
@@ -109,8 +109,8 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
         }
     }
 
-    // Traite un enfant déjà borné (CP + borne éventuellement postée) : même
-    // logique de fin que solve_gecode_bab_ccpo.
+    // Processes a child already bounded (CP + bound possibly posted): same
+    // final logic as solve_gecode_bab_ccpo.
     auto admit_child = [&](CCPOSpaceSLD* child, int depth, SpaceStatus cst) {
         const double cub = child->obj.max();
         if (has_incumbent && cub <= best_val + 1e-6) { ++fails; delete child; return; }
@@ -148,7 +148,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
             const CCPOQuery& qy = p.query;
             --pending_live;
 
-            // Déjà dominé par un incumbent trouvé entre-temps : inutile de payer zeta_solve.
+            // Already dominated by an incumbent found in the meantime: no point in paying for zeta_solve.
             if (has_incumbent && child->obj.max() <= best_val + 1e-6) {
                 ++fails; delete child; continue;
             }
@@ -158,13 +158,13 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
             std::sort(order.begin(), order.end(),
                       [&](int a, int bb) { return qy.res.cost_free[a] > qy.res.cost_free[bb]; });
 
-            // PIÈGE documenté (cf. test_zeta_omp_speedup.py) : torch/PyG peuvent
-            // réinitialiser le thread count OpenMP à 1 -- réaffirmé juste avant
-            // CHAQUE évaluation, pas une seule fois au démarrage.
+            // Known PITFALL: torch/PyG can
+            // reset the OpenMP thread count to 1 -- reasserted right before
+            // EACH evaluation, not once at startup.
             omp_set_num_threads(omp_threads);
-            // Héritage de l'infaisabilité (cf. CCPOZetaConfig::inherit_infeas) : un scénario j dont z_j est déjà fixé à 0
-            // dans l'espace Gecode (preuve d'infaisabilité d'un ancêtre -- zeta_solve exact, indépendante de λ, valable
-            // pour tout descendant -- ou propagation CP du risque) est traité comme infaisable : zeta_solve n'est pas rappelé.
+            // Inheritance of infeasibility (see CCPOZetaConfig::inherit_infeas): a scenario j whose z_j is already fixed to 0
+            // in the Gecode space (infeasibility proof of an ancestor -- exact zeta_solve, independent of λ, valid
+            // for any descendant -- or CP propagation of the risk) is treated as infeasible: zeta_solve is not called again.
             const bool inherit = ccpo_zeta_config().inherit_infeas != 0;
             std::vector<bool> infeas_node = shared.infeasible_scenario;
             if (inherit)
@@ -173,9 +173,9 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
             const auto te0 = Clock::now();
             LagrangianEval ev;
             if (ccpo_zeta_config().lazy) {
-                // évaluation pilotée par l'élagage. Le nœud est élagué ssi ub_int = ⌊cost_fixed + L + 1e-6⌋ <
-                // tau_int, tau_int = max(obj.min, best_val + 1) (cf. ci-dessous et admit_child : obj.max ≤ best_val + 1e-6),
-                // c.-à-d. ssi L < tau = tau_int − cost_fixed − 1e-6.
+                // pruning-driven evaluation. The node is pruned iff ub_int = ⌊cost_fixed + L + 1e-6⌋ <
+                // tau_int, tau_int = max(obj.min, best_val + 1) (see below and admit_child: obj.max ≤ best_val + 1e-6),
+                // i.e. iff L < tau = tau_int − cost_fixed − 1e-6.
                 double tau_int = static_cast<double>(child->obj.min());
                 if (has_incumbent) tau_int = std::max(tau_int, std::floor(best_val + 1e-6) + 1.0);
                 const double tau = tau_int - qy.cost_fixed - 1e-6;
@@ -212,7 +212,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
                 shared.fails_from_bound++;
                 ++fails; delete child; continue;
             }
-            // Preuves d'infaisabilité de ce nœud -> z_j = 0 dans l'espace (hérité par clone() par tous les descendants).
+            // Infeasibility proofs of this node -> z_j = 0 in the space (inherited through clone() by all descendants).
             if (inherit)
                 for (int j = 0; j < N && j < static_cast<int>(ev.infeasible_found.size()); ++j)
                     if (ev.infeasible_found[j] && !(child->z[j].assigned() && child->z[j].val() == 0)) {
@@ -227,7 +227,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
                 if (ub_int < child->obj.min()) shared.fails_from_bound++;
                 rel(*child, child->obj <= ub_int);
             }
-            cst = child->status();  // SECOND status() : propage la borne fraîchement postée
+            cst = child->status();  // SECOND status(): propagates the freshly posted bound
             if (cst == SS_FAILED) { ++fails; delete child; continue; }
             admit_child(child, p.depth, cst);
         }
@@ -274,8 +274,8 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
             Pending pd;
             pd.space = child; pd.depth = depth + 1;
             if (!child->build_residual(pd.query.res)) {
-                // Plus aucune variable libre sur q : pas de borne lagrangienne
-                // (objectif exact) -- comme more()==false dans le driver REF/SLD.
+                // No free variable left on q: no Lagrangian bound
+                // (exact objective) -- as more()==false in the REF/SLD driver.
                 ++out.nodes_bypassed_leaf;
                 admit_child(child, depth + 1, cst);
                 continue;
@@ -324,7 +324,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
         out.status = timed_out ? "FEASIBLE" : "OPTIMAL";
         delete best;
     } else if (greedy.feasible) {
-        // Incumbent glouton jamais amélioré : il EST la solution finale (cf. gecode_bab_ccpo.cpp).
+        // Greedy incumbent never improved: it IS the final solution (see gecode_bab_ccpo.cpp).
         out.objective = greedy.value;
         out.feasible = true;
         out.optimal = !timed_out;

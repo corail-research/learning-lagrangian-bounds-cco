@@ -1,9 +1,9 @@
 /*
- * scip_zeta.cpp — hook SCIP pour le mode hybride de zeta_solve (cf. ccpo_sld.hpp::zeta_solve_cfg, CCPOZetaConfig::scip_mode).
- * Compilé SEULEMENT avec SCIP (-DCCPO_WITH_SCIP dans main/test ; lien libscip). Une instance SCIP par thread (thread_local), réutilisée
- * d'un appel à l'autre (SCIPfreeProb entre deux appels) ; validé sur 2176 appels à 1/8/24 threads (scip_zeta_probe : 0 écart).
- * Modèle : max c'q, Σq=Q, L·y ≤ q ≤ U·y, Σy ≤ k, q entier, y binaire, q'Σq + 2r'q ≤ B (objectif/∥c∥∞ et risque/B pour l'échelle),
- * tolérances serrées (feastol 1e-9, gaps 1e-9) ; solution initiale = incumbent du B&B ; q arrondi RE-VÉRIFIÉ exactement par nos soins.
+ * scip_zeta.cpp — SCIP hook for the hybrid mode of zeta_solve (see ccpo_sld.hpp::zeta_solve_cfg, CCPOZetaConfig::scip_mode).
+ * Compiled ONLY with SCIP (-DCCPO_WITH_SCIP in main/test; links libscip). One SCIP instance per thread (thread_local), reused
+ * from one call to the next (SCIPfreeProb between two calls); validated on 2176 calls with 1/8/24 threads (0 difference).
+ * Model: max c'q, Σq=Q, L·y ≤ q ≤ U·y, Σy ≤ k, q integer, y binary, q'Σq + 2r'q ≤ B (objective/∥c∥∞ and risk/B for scaling),
+ * tight tolerances (feastol 1e-9, gaps 1e-9); initial solution = incumbent of the B&B; rounded q RE-CHECKED exactly by us.
  */
 #include "ccpo_sld.hpp"
 
@@ -18,14 +18,14 @@
 #include <vector>
 
 namespace {
-// Interrupteurs de DIAGNOSTIC (lus une fois ; défauts = comportement par défaut) pour l'enquête sur les échecs de SCIP :
-//   CCPO_SCIP_CLOCK     : 0 = défaut SCIP (horloge CPU du processus) | 1 = CPU | 2 = horloge MUR (timing/clocktype)
-//   CCPO_SCIP_FEASTOL   : numerics/feastol (défaut 1e-9)
-//   CCPO_SCIP_NLP       : 0 (DEFAUT) = désactive le NLP/Ipopt (nlp/disable) | 1 = comportement SCIP par défaut
-//   CCPO_SCIP_HEUR      : 0 (DEFAUT) = désactive toutes les heuristiques (l'incumbent du B&B est déjà fourni) | 1 = défaut SCIP
-//   Pourquoi : les échecs de SCIP observés en e2e (jusqu'à 31 % des appels délégués) passaient tous par heur_nlpdiving -> Ipopt (retour -12) ;
-//   désactiver NLP+heuristiques supprime ces erreurs et réduit le temps SCIP d'environ 40 % (enquête, sans écart de valeur).
-//   CCPO_SCIP_DUMP_PARAMS : chemin ; écrit une fois tous les paramètres SCIP effectifs
+// DIAGNOSTIC switches (read once; defaults = default behavior) used to investigate SCIP failures:
+//   CCPO_SCIP_CLOCK     : 0 = SCIP default (CPU clock of the process) | 1 = CPU | 2 = WALL clock (timing/clocktype)
+//   CCPO_SCIP_FEASTOL   : numerics/feastol (default 1e-9)
+//   CCPO_SCIP_NLP       : 0 (DEFAULT) = disables NLP/Ipopt (nlp/disable) | 1 = SCIP default behavior
+//   CCPO_SCIP_HEUR      : 0 (DEFAULT) = disables all heuristics (the B&B incumbent is already provided) | 1 = SCIP default
+//   Why: the SCIP failures observed end to end (up to 31 % of the delegated calls) all went through heur_nlpdiving -> Ipopt (return -12);
+//   disabling NLP+heuristics removes these errors and reduces the SCIP time by about 40 % (without any difference in value).
+//   CCPO_SCIP_DUMP_PARAMS : path; writes all the effective SCIP parameters once
 struct DiagCfg {
     int clock = 0; double feastol = 1e-9; int nlp = 0; int heur = 0; const char* dump = nullptr;
     DiagCfg() {
@@ -104,8 +104,8 @@ int ccpo_scip_zeta_solve(int n, int Q, int k, int L, int U, const std::vector<do
                                                       qa.data(), qb.data(), qc.data(), -inf, B / bs));
             chk(SCIPaddCons(scip, c_)); cons.push_back(c_);
         }
-        if ((int)init_q.size() == n) {          // solution initiale = incumbent du B&B (SCIP n'a plus qu'à prouver l'optimalité)
-            // SCIPtrySolFree plante (SIGSEGV, SCIP 9.0) a l'etape PROBLEM : on transforme d'abord le probleme (etape TRANSFORMED).
+        if ((int)init_q.size() == n) {          // initial solution = incumbent of the B&B (SCIP only has to prove optimality)
+            // SCIPtrySolFree crashes (SIGSEGV, SCIP 9.0) at the PROBLEM stage: the problem is transformed first (TRANSFORMED stage).
             chk(SCIPtransformProb(scip));
             SCIP_SOL* sol = nullptr; SCIP_Bool stored = FALSE;
             chk(SCIPcreateSol(scip, &sol, nullptr));
@@ -133,7 +133,7 @@ int ccpo_scip_zeta_solve(int n, int Q, int k, int L, int U, const std::vector<do
         if (best && rc == 0) {
             q_out.assign(n, 0);
             for (int i = 0; i < n; ++i) q_out[i] = (int)std::llround(SCIPgetSolVal(scip, best, q[i]));
-            // vérification EXACTE de notre côté (somme, cardinalité, plage, risque <= B + 1e-6)
+            // EXACT check on our side (sum, cardinality, range, risk <= B + 1e-6)
             int sum = 0, act = 0; bool rng = true; double val = 0.0, risk = 0.0;
             for (int i = 0; i < n; ++i) {
                 sum += q_out[i];

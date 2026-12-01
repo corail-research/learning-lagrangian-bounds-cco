@@ -1,23 +1,23 @@
 """
-collect_ccpo_samples.py — Collecte des nœuds B&B (REF, CP pur) servant à entraîner le GNN CCPO.
+collect_ccpo_samples.py — Collection of the B&B nodes (REF, pure CP) used to train the CCPO GNN.
 
-Grille : n ∈ {6, 8, 10} × N ∈ {20, 50, 100}, m = Q = round(2,5 n), k = max(3, n // 2), L = 2, U = 8,
-γ = 1,25, ε = 0,1. Pour chaque cellule, on tire des instances (generators/ccpo, graine déterministe dérivée
-de --seed_base) jusqu'à en avoir `target_optimal` résolues à l'optimum par REF en 20 s
-(10 000 pour n = 6 et 8 ; 3 000 / 3 000 / 1 500 pour n = 10, N = 20 / 50 / 100, cellule la plus coûteuse).
+Grid: n ∈ {6, 8, 10} × N ∈ {20, 50, 100}, m = Q = round(2.5 n), k = max(3, n // 2), L = 2, U = 8,
+γ = 1.25, ε = 0.1. For each cell, instances are drawn (generators/ccpo, deterministic seed derived
+from --seed_base) until `target_optimal` of them are solved to optimality by REF within 20 s
+(10 000 for n = 6 and 8; 3 000 / 3 000 / 1 500 for n = 10, N = 20 / 50 / 100, the most expensive cell).
 
-Pour chaque instance : bab_ccpo_collect écrit ses nœuds dans un fichier temporaire, dont on garde la racine
-et au plus `--cap` nœuds non-racine, répartis à peu près également entre les valeurs de n_free (les nœuds
-profonds, très nombreux, sont aussi les plus souvent infaisables). Seules ces lignes sont ajoutées à
-<out_dir>/nodes_n{n}_N{N}.txt ; l'instance (ligne d'en-tête, optimum, drapeaux de scénarios) va dans
+For each instance, bab_ccpo_collect writes its nodes to a temporary file, from which we keep the root
+and at most `--cap` non-root nodes, spread roughly evenly over the values of n_free (deep nodes,
+very numerous, are also the most often infeasible). Only these lines are appended to
+<out_dir>/nodes_n{n}_N{N}.txt; the instance (header line, optimum, scenario flags) goes to
 <out_dir>/instances_n{n}_N{N}.txt.
 
-Reprise : un fichier de progression par cellule (<out_dir>/_progress_n{n}_N{N}.json) garde la prochaine
-tentative ; un job relancé reprend là où le précédent s'est arrêté, sans jamais réutiliser un instance_id.
+Restart: one progress file per cell (<out_dir>/_progress_n{n}_N{N}.json) keeps the next
+attempt; a resubmitted job resumes where the previous one stopped, never reusing an instance_id.
 
-Étapes suivantes : curate_feasible_examples.py, puis recompute_presolve_flags.py (cf. gnn/ccpo/README.md).
+Next steps: curate_feasible_examples.py, then recompute_presolve_flags.py (see gnn/ccpo/README.md).
 
-Usage (depuis la racine du dépôt) :
+Usage (from the repository root):
     python3 collect/ccpo/collect_ccpo_samples.py --out_dir <dir> --cap 300
 """
 from __future__ import annotations
@@ -63,34 +63,34 @@ CELL_CONFIG = {
 }
 
 
-CAP_PER_INSTANCE = 300  # nœuds non-racine gardés par instance
+CAP_PER_INSTANCE = 300  # non-root nodes kept per instance
 GAMMA = 1.25
 EPSILON = 0.1
 L, U = 2, 8
 
 
 def q_k_for(n: int) -> tuple[int, int]:
-    # Ratios de l'instance de référence n=8, Q=20, k=4 (Q/n = 2,5, k/n = 0,5) ; avec Q = 2n,
-    # la part d'instances infaisables était trop élevée.
+    # Ratios of the reference instance n=8, Q=20, k=4 (Q/n = 2.5, k/n = 0.5); with Q = 2n,
+    # the share of infeasible instances was too high.
     return round(2.5 * n), max(3, n // 2)
 
 
 def _n_free(line: str) -> int:
-    """Nombre de -1 dans q_mask (champs 4+) -- cout negligeable, pas de
-    reconstruction complete necessaire juste pour stratifier."""
+    """Number of -1 in q_mask (fields 4+) -- negligible cost, no full
+    reconstruction needed just to stratify."""
     return line.rstrip("\n").split(",")[3:].count("-1")
 
 
 def _stratified_sample_by_nfree(lines: list[str], cap: int, rng: random.Random) -> list[str]:
-    """Repartit le quota `cap` A PEU PRES EGALEMENT entre les valeurs de
-    n_free presentes (round-robin sur les buckets, pas un tirage uniforme
-    brut) : un tirage uniforme sur tous les noeuds
-    surrepresente massivement les noeuds profonds (n_free petit), qui sont
-    aussi les plus souvent PROUVES INFAISABLES (mesure empirique : 98% a
-    n_free=2, 74% a n_free=6).
-    Stratifier par n_free evite que ces noeuds peu utiles noient les noeuds
-    peu profonds (plus rares dans l'arbre, mais plus souvent faisables et
-    plus informatifs pour le GNN)."""
+    """Splits the quota `cap` ROUGHLY EVENLY over the values of
+    n_free present (round-robin over the buckets, not a raw uniform
+    draw): a uniform draw over all nodes
+    massively over-represents deep nodes (small n_free), which are
+    also the most often PROVEN INFEASIBLE (empirical measure: 98% at
+    n_free=2, 74% at n_free=6).
+    Stratifying by n_free keeps these not very useful nodes from drowning the
+    shallow nodes (rarer in the tree, but more often feasible and
+    more informative for the GNN)."""
     if not lines:
         return []
     buckets: dict[int, list[str]] = {}
@@ -116,10 +116,10 @@ def _stratified_sample_by_nfree(lines: list[str], cap: int, rng: random.Random) 
 
 
 def _sample_instance_lines(lines: list[str], cap: int, rng: random.Random) -> list[str]:
-    """Racine (depth==0, 2e champ) toujours gardee + au plus `cap` non-racine,
-    stratifies par n_free (cf. _stratified_sample_by_nfree) -- appliquee EN
-    UNE PASSE juste apres la collecte d'UNE instance (jamais ecrite sur
-    disque non-echantillonnee)."""
+    """Root (depth==0, 2nd field) always kept + at most `cap` non-root nodes,
+    stratified by n_free (see _stratified_sample_by_nfree) -- applied IN
+    ONE PASS right after the collection of ONE instance (never written to
+    disk unsampled)."""
     if not lines:
         return []
     roots = [l for l in lines if l.split(",", 2)[1] == "0"]
@@ -147,8 +147,8 @@ def collect_one(n: int, N: int, instance_id: int, seed: int, tmp_dir: Path,
     )
     ep_dir = tmp_dir / f"ep_{instance_id:06d}"
 
-    # Nœuds de CETTE instance dans un fichier temporaire dedie -- jamais
-    # accumules en brut dans nodes_out (cf. docstring du module).
+    # Nodes of THIS instance in a dedicated temporary file -- never
+    # accumulated raw in nodes_out (see the module docstring).
     nodes_tmp = tmp_dir / f"nodes_tmp_{instance_id:06d}.txt"
     if nodes_tmp.exists():
         nodes_tmp.unlink()
@@ -180,10 +180,10 @@ def _progress_path(out_dir: Path, n: int, N: int) -> Path:
 
 
 def _load_progress(out_dir: Path, n: int, N: int, instances_out: Path) -> dict:
-    """next_attempt vient du JSON (source de verite pour l'unicite des
-    instance_id) ; n_optimal est RECOMPTE depuis instances_out (source de
-    verite pour la progression reelle -- robuste a une coupure en cours
-    d'ecriture du JSON)."""
+    """next_attempt comes from the JSON (source of truth for the uniqueness of
+    instance_id); n_optimal is RECOUNTED from instances_out (source of
+    truth for the actual progress -- robust to an interruption while
+    the JSON is being written)."""
     path = _progress_path(out_dir, n, N)
     next_attempt = 0
     if path.exists():

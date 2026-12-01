@@ -1,22 +1,22 @@
 /*
- * main_bab_dld_gnn_batched.cpp — CLI pour solve_gecode_bab_mkp_dld_gnn_batched
- * (port DLD de main_bab_gnn_batched.cpp/Étape 2e — cf. gecode_bab_dld_gnn_batched.hpp).
+ * main_bab_dld_gnn_batched.cpp — CLI for solve_gecode_bab_mkp_dld_gnn_batched
+ * (DLD counterpart of the gnn_batched mode of main_gecode.cpp — see gecode_bab_dld_gnn_batched.hpp).
  *
- * Usage :
+ * Usage:
  *   bab_mkp_gecode_dld_gnn_batched <dataset.txt> <checkpoint.pt> [epsilon=0.1]
  *       [time_limit=-1] [rep=0] [device=cuda] [K=1] [stop_after_first_level=0]
  *
- * Comparer directement à bab_mkp_gecode_gnn_batched <dataset> <ckpt_sld> ...
- * — même instance, même n/m/N/epsilon, borne SLD (batché) vs borne DLD
- * (batché, ce binaire).
+ * Compare directly with bab_mkp_gecode <dataset> ... gnn_batched ...
+ * — same instance, same n/m/N/epsilon, SLD bound (batched) vs DLD bound
+ * (batched, this binary).
  *
- * stop_after_first_level=1 : arrête le B&B dès que la borne au
- * 1er niveau (enfants directs de la racine) est capturée — mesure le gap à
- * la racine en temps ~constant (indépendant de n/N), SANS attendre la
- * résolution complète. res.objective devient alors juste le meilleur
- * incumbent trouvé avant l'arrêt (PAS l'optimum) — comparer
- * "Borne GNN 1er niveau" à l'optimum connu par ailleurs (ex. résultat ref),
- * pas à "Valeur optimale" affichée par ce run.
+ * stop_after_first_level=1: stops the B&B as soon as the bound at the
+ * 1st level (direct children of the root) is captured — measures the gap at
+ * the root in ~constant time (independent of n/N), WITHOUT waiting for the
+ * full solve. res.objective then becomes just the best
+ * incumbent found before the stop (NOT the optimum) — compare
+ * "Borne GNN 1er niveau" with the optimum known otherwise (e.g. ref result),
+ * not with the "Valeur optimale" printed by this run.
  */
 #include "gecode_bab_dld_gnn_batched.hpp"
 

@@ -1,12 +1,12 @@
 """
-diagnose_epsilon.py — Diagnostic de sensibilité à epsilon (calibration du générateur).
+diagnose_epsilon.py — Sensitivity diagnostic with respect to epsilon (generator calibration).
 
-Outil de calibration des coefficients de la perturbation en scénarios (noise_beta,
-noise_psi, noise_market, p_shock, kappa) et de gamma. Contrairement au B&B Gecode
-(solver_bab/ccpo/), on résout ici par **énumération exhaustive** sur
-un petit épisode -- aucune dépendance à un solveur externe.
+Calibration tool for the coefficients of the scenario perturbation (noise_beta,
+noise_psi, noise_market, p_shock, kappa) and for gamma. Unlike the Gecode B&B
+(solver_bab/ccpo/), problems are solved here by **exhaustive enumeration** on
+a small episode -- no dependency on an external solver.
 
-Problème résolu, pour un episode (n, N, Q, k, L, U, c_int, B, Sigma_int) fixé :
+Problem solved, for a fixed episode (n, N, Q, k, L, U, c_int, B, Sigma_int):
 
     max  c_int' q
     s.t. sum_i q_i = Q
@@ -14,12 +14,12 @@ Problème résolu, pour un episode (n, N, Q, k, L, U, c_int, B, Sigma_int) fixé
          |{i : q_i > 0}| <= k
          sum_j [q' Sigma_int[j] q <= B] >= ceil((1-eps) * N)
 
-Lecture de la courbe (valeur optimale vs epsilon) :
-    - plate                    -> bruit trop faible (augmenter p_shock/kappa/noise_market)
-    - effondrement brutal       -> bruit trop fort
-    - décroissance régulière    -> calibration correcte
+Reading the curve (optimal value vs epsilon):
+    - flat                     -> noise too weak (increase p_shock/kappa/noise_market)
+    - sudden collapse          -> noise too strong
+    - steady decrease          -> correct calibration
 
-Usage :
+Usage:
     python -m generators.ccpo.diagnose_epsilon
     python -m generators.ccpo.diagnose_epsilon --n 15 --N 50 --Q 20 --k 5 --L 2 --U 8 \\
         --epsilons 0.0 0.05 0.1 0.2 0.3 --seed-master 2026 --out diagnose_epsilon.png
@@ -50,9 +50,9 @@ DEFAULT_EPSILONS = (0.0, 0.05, 0.1, 0.2, 0.3)
 
 def _bounded_partitions(remainder: int, slots: int, cap: int):
     """
-    Génère tous les tuples (y_1, ..., y_slots), y_i in [0, cap], sommant à `remainder`.
-    Élagage : à chaque étape, les bornes [lo, hi] de y_1 garantissent que le reste est
-    atteignable par les slots restants (évite de générer des branches mortes).
+    Generates all tuples (y_1, ..., y_slots), y_i in [0, cap], summing to `remainder`.
+    Pruning: at each step, the bounds [lo, hi] of y_1 guarantee that the rest is
+    reachable by the remaining slots (avoids generating dead branches).
     """
     if slots == 0:
         if remainder == 0:
@@ -67,11 +67,11 @@ def _bounded_partitions(remainder: int, slots: int, cap: int):
 
 def enumerate_candidates(n: int, Q: int, k: int, L: int, U: int) -> np.ndarray:
     """
-    Énumère tous les q in (N_0)^n tels que sum(q) = Q, q_i in {0} U {L,...,U},
-    |{i : q_i > 0}| <= k. Retourne un tableau (M, n) int64.
+    Enumerates all q in (N_0)^n such that sum(q) = Q, q_i in {0} U {L,...,U},
+    |{i : q_i > 0}| <= k. Returns an (M, n) int64 array.
 
-    Complexité dominée par C(n, s) * (nb compositions bornées) sommé sur les tailles de
-    support s valides -- exhaustif au sens strict, pas une relaxation.
+    Complexity dominated by C(n, s) * (number of bounded compositions) summed over the valid
+    support sizes s -- exhaustive in the strict sense, not a relaxation.
     """
     if L <= 0 or U < L:
         raise ValueError(f"bornes invalides : L={L}, U={U}")
@@ -88,18 +88,18 @@ def enumerate_candidates(n: int, Q: int, k: int, L: int, U: int) -> np.ndarray:
     for s in range(min_support, max_support + 1):
         remainder = Q - s * L
         if remainder < 0 or remainder > s * cap:
-            continue  # taille de support s infaisable pour ce Q
+            continue  # support size s infeasible for this Q
 
         value_tuples = np.array(list(_bounded_partitions(remainder, s, cap)), dtype=np.int64)
         if value_tuples.size == 0:
             continue
-        value_tuples = value_tuples + L  # décalage [0,cap] -> [L,U]
+        value_tuples = value_tuples + L  # shift [0,cap] -> [L,U]
         n_val = value_tuples.shape[0]
 
         supports = np.array(list(itertools.combinations(range(n), s)), dtype=np.int64)
         n_supp = supports.shape[0]
 
-        # produit cartésien (supports x value_tuples), vectorisé
+        # Cartesian product (supports x value_tuples), vectorized
         idx_full = np.repeat(supports, n_val, axis=0)  # (n_supp*n_val, s)
         val_full = np.tile(value_tuples, (n_supp, 1))  # (n_supp*n_val, s)
 
@@ -116,13 +116,13 @@ def enumerate_candidates(n: int, Q: int, k: int, L: int, U: int) -> np.ndarray:
 
 def satisfied_scenario_counts(candidates: np.ndarray, Sigma_int: np.ndarray, B: int) -> np.ndarray:
     """
-    Pour chaque candidat q (ligne de `candidates`), compte le nombre de scénarios j tels
-    que q' Sigma_int[j] q <= B. Vectorisé sur tous les candidats à la fois, scénario par
-    scénario (évite de matérialiser un tableau (M, N) inutilement volumineux).
+    For each candidate q (row of `candidates`), counts the number of scenarios j such
+    that q' Sigma_int[j] q <= B. Vectorized over all candidates at once, scenario by
+    scenario (avoids materializing a needlessly large (M, N) array).
     """
     M = candidates.shape[0]
     N = Sigma_int.shape[0]
-    Q_f = candidates.astype(np.float64)  # exact pour ces magnitudes (<< 2**53)
+    Q_f = candidates.astype(np.float64)  # exact for these magnitudes (<< 2**53)
     counts = np.zeros(M, dtype=np.int64)
     for j in range(N):
         tmp = Q_f @ Sigma_int[j].astype(np.float64)
@@ -167,10 +167,10 @@ class DiagnosisResult:
 
 def _check_monotonic(points: list[EpsilonPoint]) -> None:
     """
-    La valeur optimale doit être non-décroissante quand epsilon augmente (le seuil
-    requis diminue, donc l'ensemble réalisable ne peut que s'élargir). Une violation
-    signale un bug dans l'énumération ou le calcul du seuil, pas une propriété du
-    modèle à ignorer.
+    The optimal value must be non-decreasing as epsilon increases (the required
+    threshold decreases, so the feasible set can only grow). A violation
+    signals a bug in the enumeration or in the threshold computation, not a property of the
+    model to be ignored.
     """
     feasible_values = [(p.epsilon, p.optimal_value) for p in points if p.feasible]
     for (eps_a, v_a), (eps_b, v_b) in zip(feasible_values, feasible_values[1:]):
@@ -193,7 +193,7 @@ def run_diagnosis(
     seed_master: int = 2026,
     gamma: float = GAMMA_DEFAULT,
 ) -> DiagnosisResult:
-    """Construit un petit épisode fixé et résout exhaustivement pour chaque epsilon."""
+    """Builds a small fixed episode and solves it exhaustively for each epsilon."""
     t0 = time.time()
     mother = draw_mother_instance(np.random.default_rng(seed_master), n=n)
     scenarios = generate_scenarios(np.random.default_rng(seed_master + 1), mother, N=N)

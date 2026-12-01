@@ -1,24 +1,24 @@
 """
-curate_feasible_examples.py — Élimine du jeu d'entraînement les exemples
-résiduels PROUVÉS INFAISABLES (indépendamment de λ).
+curate_feasible_examples.py — Removes from the training set the residual examples
+PROVEN INFEASIBLE (independently of λ).
 
-Pourquoi une étape séparée plutôt qu'un skip silencieux à l'entraînement
-(déjà en place dans train_ccpo_gnn.py) : la détection d'infaisabilité coûte
-un evaluate_ccpo_lagrangian complet (zeta_solve sur tous les scénarios) --
-un skip répété à CHAQUE epoch refait ce calcul en pure perte pour les mêmes
-exemples, à chaque fois. Ici on le fait UNE SEULE FOIS, on écrit un fichier
-propre, et l'entraînement n'a plus jamais besoin de tester la faisabilité.
+Why a separate step rather than a silent skip during training
+(already in place in train_ccpo_gnn.py): detecting infeasibility costs
+a full evaluate_ccpo_lagrangian (zeta_solve on all scenarios) --
+a skip repeated at EVERY epoch redoes this computation for nothing on the same
+examples, every time. Here it is done ONCE, a clean file is written,
+and training never needs to test feasibility again.
 
-Coût borné : on ne teste PAS tout le pool (des millions de lignes/cellule) --
-on tire les candidats dans un ordre aléatoire et on s'arrête dès que la
-cible `--target_per_cell` d'exemples FAISABLES est atteinte pour cette
-cellule (ou que le pool est épuisé). Les racines (depth==0) sont testées
-comme les autres (rigueur : ne pas supposer leur faisabilité même si elle
-est quasi garantie par construction) mais suivent leur
-propre quota (`--root_cap_per_cell`, plus petit, cf. root_frac de
+Bounded cost: the whole pool is NOT tested (millions of lines per cell) --
+candidates are drawn in random order and we stop as soon as the
+target `--target_per_cell` of FEASIBLE examples is reached for this
+cell (or the pool is exhausted). Roots (depth==0) are tested
+like the others (rigor: do not assume their feasibility even if it
+is almost guaranteed by construction) but follow their
+own quota (`--root_cap_per_cell`, smaller, see root_frac in
 train_ccpo_gnn.py).
 
-Usage :
+Usage:
     python3 collect/ccpo/curate_feasible_examples.py --data_dir <dir> \
         --target_per_cell 3000 --root_cap_per_cell 300
 """
@@ -78,10 +78,10 @@ def _write_rec(f, rec) -> None:
 
 
 def _load_existing(out_path: Path) -> tuple[int, int, set]:
-    """Relit ce qui est deja ecrit (reprise apres coupure d'un job) -- (n_racines,
-    n_non_racines, cles_deja_vues) ou une cle = (instance_id, depth, curr_cost)
-    -- suffisant en pratique pour eviter de re-tester/redoublonner un nœud
-    deja retenu, meme si ce n'est pas une garantie d'unicite absolue."""
+    """Rereads what is already written (restart after a job interruption) -- (n_roots,
+    n_non_roots, keys_already_seen) where a key = (instance_id, depth, curr_cost)
+    -- enough in practice to avoid re-testing/duplicating a node
+    already kept, even if it is not an absolute uniqueness guarantee."""
     if not out_path.exists():
         return 0, 0, set()
     n_roots = n_non_roots = 0
@@ -121,8 +121,8 @@ def curate_cell(data_dir: Path, n: int, N: int, target_per_cell: int,
     rng.shuffle(roots)
     rng.shuffle(non_roots)
 
-    # Ecriture INCREMENTALE (append, flush apres chaque ligne) : une coupure ne perd
-    # pas la progression deja faite.
+    # INCREMENTAL writing (append, flush after each line): an interruption does not lose
+    # the progress already made.
     out = open(out_path, "a")
     tested_roots = 0
     for rec in roots:

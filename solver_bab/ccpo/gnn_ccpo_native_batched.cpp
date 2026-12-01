@@ -1,8 +1,8 @@
 /*
- * gnn_ccpo_native_batched.cpp — cf. gnn_ccpo_native_batched.hpp.
- * Layout des nœuds : s*n_free + i = (s-ième scénario ÉLIGIBLE, actif i)
- * (cf. ccpo_gnn_scriptable_batched.py). λ = h_out * c_scale / N, lignes des
- * scénarios infaisables à 0 (cf. CCPOGNN.predict_lambda).
+ * gnn_ccpo_native_batched.cpp — see gnn_ccpo_native_batched.hpp.
+ * Node layout: s*n_free + i = (s-th ELIGIBLE scenario, asset i)
+ * (see ccpo_gnn_scriptable_batched.py). λ = h_out * c_scale / N, rows of the
+ * infeasible scenarios at 0 (see CCPOGNN.predict_lambda).
  */
 #include "gnn_ccpo_native_batched.hpp"
 
@@ -29,13 +29,13 @@ double since(const Clock::time_point& t) {
 struct CCPOGNNNativeBatched::Impl {
     torch::jit::script::Module module;
     torch::Device device{torch::kCPU};
-    // Cache d'arêtes par (n_free, n_elig) : la topologie ne dépend que de ces deux entiers.
+    // Edge cache per (n_free, n_elig): the topology only depends on these two integers.
     std::map<std::pair<int, int>, torch::Tensor> edge_cache;
-    // Cache de vecteurs de poids d'arêtes (tous à 1) par taille B*E.
+    // Cache of edge weight vectors (all equal to 1) per size B*E.
     std::map<int64_t, torch::Tensor> ones_cache;
-    // Poids façon CCMKP (edge_mode=2) d'UN graphe, par (n_free, n_elig) ; dupliqués B fois à la volée.
+    // CCMKP-style weights (edge_mode=2) of ONE graph, per (n_free, n_elig); duplicated B times on the fly.
     std::map<std::pair<int, int>, torch::Tensor> w_cache;
-    // Lus sur le module scripté AVANT freeze (attributs absents des anciens exports -> 1 / 0).
+    // Read from the scripted module BEFORE freezing (attributes missing from old exports -> 1 / 0).
     int feat_version = 1;
     int edge_mode = 0;
 };
@@ -122,7 +122,7 @@ void CCPOGNNNativeBatched::query_batch(
             impl_->feat_version, ctx.B);
     }
 
-    // ── Arêtes : topologie mise en cache, dupliquée B fois en bloc-diagonal ──
+    // ── Edges: cached topology, duplicated B times block-diagonally ──
     const auto key = std::make_pair(n_free, n_elig);
     auto it = impl_->edge_cache.find(key);
     if (it == impl_->edge_cache.end()) {
@@ -153,7 +153,7 @@ void CCPOGNNNativeBatched::query_batch(
     }
     t_graph_s += since(tg0);
 
-    // ── Forward : UN appel pour tout le batch ──
+    // ── Forward: ONE call for the whole batch ──
     const auto tf0 = Clock::now();
     torch::Tensor X_dev = X, C_dev = C;
     if (impl_->device.is_cuda()) { X_dev = X.to(impl_->device); C_dev = C.to(impl_->device); }
@@ -161,11 +161,11 @@ void CCPOGNNNativeBatched::query_batch(
         X_dev, edge_index, edge_weight, C_dev,
         static_cast<int64_t>(n_free), static_cast<int64_t>(n_elig), static_cast<int64_t>(B)};
     torch::Tensor h = impl_->module.forward(inputs).toTensor();
-    if (impl_->device.is_cuda()) h = h.to(torch::kCPU);  // .to(kCPU) synchronise le flux CUDA
+    if (impl_->device.is_cuda()) h = h.to(torch::kCPU);  // .to(kCPU) synchronizes the CUDA stream
     h = h.contiguous();
     t_forward_s += since(tf0);
 
-    // ── λ = h * c_scale / N, rangé dans (N, n_free), zéros aux lignes infaisables ──
+    // ── λ = h * c_scale / N, stored in (N, n_free), zeros on the infeasible rows ──
     const auto tp0 = Clock::now();
     const float* hp = h.data_ptr<float>();
     lambda_out.assign(B, std::vector<std::vector<double>>(N, std::vector<double>(n_free, 0.0)));

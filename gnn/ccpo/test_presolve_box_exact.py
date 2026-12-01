@@ -1,6 +1,6 @@
-"""test_presolve_box_exact.py — validation de presolve_box_exact.box_min_certified.
-Référence EXACTE : énumération de tous les ensembles actifs (3^n, n <= 8) ; v* = min sur les candidats réalisables.
-Vérifie : lower <= v* (+1e-9 rel), primal >= v*, primal - lower petit, statut optimal ; compare à l'ancien presolve."""
+"""test_presolve_box_exact.py — validation of presolve_box_exact.box_min_certified.
+EXACT reference: enumeration of all active sets (3^n, n <= 8); v* = min over the feasible candidates.
+Checks: lower <= v* (+1e-9 rel), primal >= v*, primal - lower small, optimal status; compares with the old presolve."""
 import itertools, sys
 import numpy as np
 from presolve_box_exact import box_min_certified, presolve_old

@@ -1,14 +1,14 @@
 #pragma once
 /*
- * mkp_subproblems.hpp — Sous-problèmes MKP utilisés par MKPDLDProblem.
+ * mkp_subproblems.hpp — MKP subproblems used by MKPDLDProblem.
  *
  * solve_theta_i_max      : O(n)                — max cost^T x, x ∈ {0,1}^n
- * solve_zeta_i_exact_bb  : B&B exact            — 0/1 knapsack 1-contrainte, borne de Dantzig
- * solve_zeta_i_exact_dp  : O(n × W)             — 0/1 knapsack 1-contrainte par DP
- * solve_zeta_i_exact_mitm: O(2^(n/2) × n/2)     — 0/1 knapsack 1-contrainte, meet-in-the-middle
- *                          (Horowitz-Sahni). Travaille en flottant natif (pas de
- *                          discrétisation poids/capacité) : pas de risque
- *                          mémoire/précision contrairement à la DP.
+ * solve_zeta_i_exact_bb  : exact B&B            — single-constraint 0/1 knapsack, Dantzig bound
+ * solve_zeta_i_exact_dp  : O(n × W)             — single-constraint 0/1 knapsack by DP
+ * solve_zeta_i_exact_mitm: O(2^(n/2) × n/2)     — single-constraint 0/1 knapsack, meet-in-the-middle
+ *                          (Horowitz-Sahni). Works in native floating point (no
+ *                          discretization of weights/capacity): no memory/precision
+ *                          risk, unlike the DP.
  */
 
 #include "types.hpp"
@@ -29,9 +29,9 @@ inline std::pair<double, Vec1d> solve_theta_i_max(const Vec1d& cost) {
 }
 
 
-// ── ζ_{i,j} : 0/1 knapsack exact 1-contrainte — Branch & Bound ───────────────
-// Items triés par ratio décroissant. Borne de Dantzig à chaque nœud.
-// DFS : branche "inclure" en premier (heuristique gloutonne).
+// ── ζ_{i,j}: exact single-constraint 0/1 knapsack — Branch & Bound ───────────
+// Items sorted by decreasing ratio. Dantzig bound at each node.
+// DFS: "include" branch first (greedy heuristic).
 inline std::pair<double, Vec1d> solve_zeta_i_exact_bb(
     const Vec1d& cost,
     const Vec1d& a_row,
@@ -103,11 +103,11 @@ inline std::pair<double, Vec1d> solve_zeta_i_exact_bb(
 }
 
 
-// ── ζ_{i,j} : 0/1 knapsack exact 1-contrainte — DP O(n × W) ─────────────────
+// ── ζ_{i,j}: exact single-constraint 0/1 knapsack — DP O(n × W) ─────────────
 // max cost^T x  s.t.  a_row^T x ≤ b_j,  x ∈ {0,1}^n
 //
-// Poids a_row et capacité b_j supposés entiers (arrondis).
-// Table 2D pour reconstruction exacte de la solution.
+// Weights a_row and capacity b_j assumed integer (rounded).
+// 2D table for an exact reconstruction of the solution.
 inline std::pair<double, Vec1d> solve_zeta_i_exact_dp(
     const Vec1d& cost,
     const Vec1d& a_row,
@@ -117,7 +117,7 @@ inline std::pair<double, Vec1d> solve_zeta_i_exact_dp(
     Vec1d x(n, 0.0);
     double val_free = 0.0;
 
-    // Items à poids nul : inclus si coût > 0.  Items à coût ≤ 0 : exclus.
+    // Items with zero weight: included if cost > 0.  Items with cost ≤ 0: excluded.
     std::vector<int> items;
     items.reserve(n);
     for (int k = 0; k < n; ++k) {
@@ -137,7 +137,7 @@ inline std::pair<double, Vec1d> solve_zeta_i_exact_dp(
     for (int i = 0; i < ni; ++i)
         w[i] = static_cast<int>(std::round(a_row[items[i]]));
 
-    // Table 2D : dp[i+1][c] = meilleure valeur avec items 0..i, capacité ≤ c
+    // 2D table: dp[i+1][c] = best value with items 0..i, capacity ≤ c
     std::vector<std::vector<double>> dp(ni + 1, std::vector<double>(B + 1, 0.0));
     for (int i = 0; i < ni; ++i) {
         const double pi = cost[items[i]];
@@ -163,12 +163,12 @@ inline std::pair<double, Vec1d> solve_zeta_i_exact_dp(
 }
 
 
-// ── ζ_{i,j} : 0/1 knapsack exact 1-contrainte — Meet-in-the-middle ──────────
-// (Horowitz-Sahni). Split en 2 moitiés, énumère TOUS les sous-ensembles de
-// chaque moitié (2^(n/2) chacune), réduit une moitié à son enveloppe
-// monotone (skyline : poids croissant, profit strictement croissant), puis
-// combine par recherche binaire. Poids/profits en flottant natif — pas de
-// scaling/discrétisation nécessaire, contrairement à solve_zeta_i_exact_dp.
+// ── ζ_{i,j}: exact single-constraint 0/1 knapsack — Meet-in-the-middle ──────
+// (Horowitz-Sahni). Split into 2 halves, enumerates ALL the subsets of
+// each half (2^(n/2) each), reduces one half to its monotone
+// envelope (skyline: increasing weight, strictly increasing profit), then
+// combines by binary search. Weights/profits in native floating point — no
+// scaling/discretization needed, unlike solve_zeta_i_exact_dp.
 inline std::pair<double, Vec1d> solve_zeta_i_exact_mitm(
     const Vec1d& cost,
     const Vec1d& a_row,
@@ -216,10 +216,10 @@ inline std::pair<double, Vec1d> solve_zeta_i_exact_mitm(
     auto subsA = enumerate(0, half1);       // items [0, half1)
     auto subsB = enumerate(half1, half2);   // items [half1, ni)
 
-    // Skyline de A : trié par poids croissant, ne garde que les points où le
-    // profit augmente STRICTEMENT (points dominés éliminés) — permet, pour
-    // toute capacité restante, une recherche binaire O(log) du meilleur A
-    // compatible au lieu d'un balayage linéaire.
+    // Skyline of A: sorted by increasing weight, only keeps the points where the
+    // profit STRICTLY increases (dominated points removed) — allows, for
+    // any remaining capacity, an O(log) binary search of the best compatible A
+    // instead of a linear scan.
     std::sort(subsA.begin(), subsA.end(), [](const Sub& x1, const Sub& x2) {
         return x1.w < x2.w;
     });
@@ -227,7 +227,7 @@ inline std::pair<double, Vec1d> solve_zeta_i_exact_mitm(
     std::vector<uint32_t> skylineMask;
     skylineW.reserve(subsA.size());
     for (const auto& s : subsA) {
-        if (!skylineP.empty() && s.p <= skylineP.back() + 1e-12) continue; // dominé
+        if (!skylineP.empty() && s.p <= skylineP.back() + 1e-12) continue; // dominated
         skylineW.push_back(s.w);
         skylineP.push_back(s.p);
         skylineMask.push_back(s.mask);
@@ -238,7 +238,7 @@ inline std::pair<double, Vec1d> solve_zeta_i_exact_mitm(
     for (const auto& sb : subsB) {
         if (sb.w > b_j + 1e-9) continue;
         double cap_rem = b_j - sb.w;
-        // Plus grand poids de la skyline <= cap_rem.
+        // Largest weight of the skyline <= cap_rem.
         auto it = std::upper_bound(skylineW.begin(), skylineW.end(), cap_rem + 1e-9);
         double   best_pA = 0.0;
         uint32_t maskA   = 0;

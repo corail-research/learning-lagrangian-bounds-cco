@@ -1,18 +1,18 @@
 /*
- * ccpo_lagrangian_bind.cpp — Interface C pour evaluate_ccpo_lagrangian, sur
- * le patron de solver_bab/mkp/bnb_solver.cpp (CCMKP) : aucune dépendance externe (pas
- * de pybind11, pas de Gecode), fonction extern "C" à pointeurs bruts,
- * appelée depuis Python via ctypes.
+ * ccpo_lagrangian_bind.cpp — C interface for evaluate_ccpo_lagrangian, on
+ * the pattern of solver_bab/mkp/bnb_solver.cpp (CCMKP): no external dependency (no
+ * pybind11, no Gecode), extern "C" function with raw pointers,
+ * called from Python through ctypes.
  *
- * Compilation : cible CMake ccpo_lagrangian (solver_generic/CMakeLists.txt), avec OpenMP
+ * Compilation: CMake target ccpo_lagrangian (solver_generic/CMakeLists.txt), with OpenMP
  * (evaluate_ccpo_lagrangian_omp_c).
  *
- * Ce binding expose evaluate_ccpo_lagrangian (ccpo_sld.hpp) : L(λ) et son
- * sous-gradient pour un λ DONNÉ, valide pour N'IMPORTE QUEL λ (dualité
- * faible) -- c'est la brique destinée à l'entraînement d'un GNN (cf.
- * train_ccpo_gnn.py) : le forward PyTorch appelle cette
- * fonction, le backward utilise directement subgrad_out (théorème de
- * l'enveloppe, pas de différentiation du code combinatoire lui-même).
+ * This binding exposes evaluate_ccpo_lagrangian (ccpo_sld.hpp): L(λ) and its
+ * subgradient for a GIVEN λ, valid for ANY λ (weak
+ * duality) -- this is the building block for training a GNN (see
+ * train_ccpo_gnn.py): the PyTorch forward calls this
+ * function, the backward directly uses subgrad_out (envelope
+ * theorem, no differentiation of the combinatorial code itself).
  */
 
 #include "ccpo_sld.hpp"
@@ -27,26 +27,26 @@
 extern "C" {
 
 /*
- * ccpo_omp_set_num_threads — force le nombre de threads OpenMP pour CE
- * processus. NECESSAIRE quand ce .so est chargé (via ctypes) dans un
- * processus Python qui importe aussi torch : torch.set_num_threads(k)
- * appelle omp_set_num_threads(k) au niveau de libgomp, une bibliothèque
- * PARTAGÉE par tout le processus -- ça écrase silencieusement OMP_NUM_THREADS
- * pour CE .so aussi (constaté : speedup exactement 1.00x malgré
- * OMP_NUM_THREADS=32, à cause de train_ccpo_gnn.py qui fait
- * torch.set_num_threads(1) à l'import). Appeler ceci APRÈS l'import de torch,
- * AVANT tout appel à evaluate_ccpo_lagrangian_omp_c, pour reprendre la main.
+ * ccpo_omp_set_num_threads — forces the number of OpenMP threads for THIS
+ * process. NEEDED when this .so is loaded (through ctypes) into a
+ * Python process that also imports torch: torch.set_num_threads(k)
+ * calls omp_set_num_threads(k) at the libgomp level, a library
+ * SHARED by the whole process -- this silently overrides OMP_NUM_THREADS
+ * for THIS .so too (observed: speedup of exactly 1.00x despite
+ * OMP_NUM_THREADS=32, because train_ccpo_gnn.py calls
+ * torch.set_num_threads(1) at import). Call this AFTER importing torch,
+ * BEFORE any call to evaluate_ccpo_lagrangian_omp_c, to take back control.
  */
 void ccpo_omp_set_num_threads(int n) {
     omp_set_num_threads(n);
 }
 
 /*
- * ccpo_omp_diag — DIAGNOSTIC : imprime sur stderr le nombre de
- * threads effectivement vus par CE .so, AVANT et PENDANT une region
- * parallele triviale -- isole si le probleme vient de omp_set_num_threads
- * lui-meme ou d'autre chose (schedule(dynamic) sur un update trop fin,
- * exception silencieuse, etc.).
+ * ccpo_omp_diag — DIAGNOSTIC: prints on stderr the number of
+ * threads actually seen by THIS .so, BEFORE and DURING a trivial parallel
+ * region -- isolates whether the problem comes from omp_set_num_threads
+ * itself or from something else (schedule(dynamic) on a too fine-grained update,
+ * silent exception, etc.).
  */
 void ccpo_omp_diag() {
     fprintf(stderr, "[ccpo_omp_diag] omp_get_max_threads()=%d\n", omp_get_max_threads());
@@ -58,32 +58,32 @@ void ccpo_omp_diag() {
 }
 
 /*
- * evaluate_ccpo_lagrangian_c — évalue L(λ) et son sous-gradient.
+ * evaluate_ccpo_lagrangian_c — evaluates L(λ) and its subgradient.
  *
- * Paramètres (tous C-contiguous, row-major) :
- *   n, N, k, Q, L, U, min_feas : dimensions/paramètres scalaires
- *   cost_base            : (n,) float64            -- coût de base, SANS λ
- *   Sigma                : (N, n, n) float64        -- covariance dense/scénario
- *   B_vec                : (N,) float64             -- budget de risque résiduel/scénario
- *   infeasible_scenario  : (N,) uint8 (0/1)         -- presolve (cf. ccpo_sld.hpp)
- *   lambda               : (N, n) float64           -- multiplicateurs (entrée)
- *   order                : (n,) int32               -- ordre de branchement pour zeta_solve
- *                           (précalculé côté appelant -- ne dépend que de
- *                           cost_base, évite de le retrier à chaque appel
- *                           dans une boucle d'entraînement)
- *   R_ext                : (N, n) float64            -- correction linéaire externe par
- *                           scénario (terme croisé fixé×libre, cf. ccpo_sld.hpp
- *                           "CORRECTIF -- terme croisé") -- (N,n) de zéros pour un
- *                           sous-problème RACINE (aucune variable fixée par
- *                           l'arbre englobant).
+ * Parameters (all C-contiguous, row-major):
+ *   n, N, k, Q, L, U, min_feas : scalar dimensions/parameters
+ *   cost_base            : (n,) float64            -- base cost, WITHOUT λ
+ *   Sigma                : (N, n, n) float64        -- dense covariance per scenario
+ *   B_vec                : (N,) float64             -- residual risk budget per scenario
+ *   infeasible_scenario  : (N,) uint8 (0/1)         -- presolve (see ccpo_sld.hpp)
+ *   lambda               : (N, n) float64           -- multipliers (input)
+ *   order                : (n,) int32               -- branching order for zeta_solve
+ *                           (precomputed by the caller -- only depends on
+ *                           cost_base, avoids sorting it again at each call
+ *                           in a training loop)
+ *   R_ext                : (N, n) float64            -- external linear correction per
+ *                           scenario (fixed×free cross term, see ccpo_sld.hpp
+ *                           "FIX -- cross term") -- (N,n) zeros for a
+ *                           ROOT subproblem (no variable fixed by
+ *                           the enclosing tree).
  *
- * Sorties :
- *   subgrad_out : (N, n) float64, pré-alloué par l'appelant -- ∂L/∂λ_j[i]
- *   L_out       : (1,) float64 -- L(λ). NaN si feasible_out=0.
- *   feasible_out: (1,) uint8 -- 0 ssi le sous-problème est prouvé infaisable
- *                 (cf. SLDResult::feasible / LagrangianEval::feasible) ;
- *                 dans ce cas subgrad_out N'EST PAS écrit -- l'appelant
- *                 Python doit vérifier ce flag avant d'utiliser subgrad_out.
+ * Outputs:
+ *   subgrad_out : (N, n) float64, pre-allocated by the caller -- ∂L/∂λ_j[i]
+ *   L_out       : (1,) float64 -- L(λ). NaN if feasible_out=0.
+ *   feasible_out: (1,) uint8 -- 0 iff the subproblem is proven infeasible
+ *                 (see SLDResult::feasible / LagrangianEval::feasible);
+ *                 in that case subgrad_out is NOT written -- the Python
+ *                 caller must check this flag before using subgrad_out.
  */
 void evaluate_ccpo_lagrangian_c(
     int n, int N, int k, int Q, int L, int U, int min_feas,
@@ -136,23 +136,23 @@ void evaluate_ccpo_lagrangian_c(
 }
 
 /*
- * solve_ccpo_sld_c — sous-gradient SLD complet (T itérations), pour calculer
- * les cibles λ* du préchauffage supervisé (sur le patron du
- * warmup_on_roots de train_scaled_sd_edit.py côté MKP : verify_sld(g,T) y
- * calcule un λ* de référence par sous-gradient AVANT l'entraînement par la
- * perte Lagrangienne elle-même).
+ * solve_ccpo_sld_c — full SLD subgradient (T iterations), to compute
+ * the λ* targets of the supervised warm-up (on the pattern of
+ * warmup_on_roots in train_scaled_sd_edit.py on the MKP side: verify_sld(g,T) there
+ * computes a reference λ* by subgradient BEFORE training on the
+ * Lagrangian loss itself).
  *
- * Mêmes paramètres d'entrée que evaluate_ccpo_lagrangian_c, plus T (nombre
- * d'itérations), rel_tol/tol_window (mêmes défauts que solve_ccpo_sld) et
- * lambda_init (N,n) -- 0 pour cold start. Sortie : lambda_star (N,n),
+ * Same input parameters as evaluate_ccpo_lagrangian_c, plus T (number
+ * of iterations), rel_tol/tol_window (same defaults as solve_ccpo_sld) and
+ * lambda_init (N,n) -- 0 for a cold start. Output: lambda_star (N,n),
  * L_star (1,), feasible_out (1,).
  */
 /*
- * evaluate_ccpo_lagrangian_omp_c — IDENTIQUE à evaluate_ccpo_lagrangian_c
- * (mêmes paramètres, même contrat), mais appelle evaluate_ccpo_lagrangian_omp
- * (boucle scénario parallélisée OpenMP, cf. ccpo_sld.hpp) -- pour tester
- * correction (comparaison bit-à-bit du résultat avec la version séquentielle)
- * et gain de temps.
+ * evaluate_ccpo_lagrangian_omp_c — IDENTICAL to evaluate_ccpo_lagrangian_c
+ * (same parameters, same contract), but calls evaluate_ccpo_lagrangian_omp
+ * (scenario loop parallelized with OpenMP, see ccpo_sld.hpp) -- to test
+ * correctness (bit-for-bit comparison of the result with the sequential version)
+ * and the time gain.
  */
 void evaluate_ccpo_lagrangian_omp_c(
     int n, int N, int k, int Q, int L, int U, int min_feas,
@@ -205,12 +205,12 @@ void evaluate_ccpo_lagrangian_omp_c(
 }
 
 /*
- * ccpo_zeta_timing_diag_c — DIAGNOSTIC : temps INDIVIDUEL de
- * chaque zeta_solve(j), j=0..N-1 (sequentiel, chronometre un par un) --
- * teste l'hypothese "cout domine par quelques scenarios 'durs' (stragglers),
- * pas uniforme sur les N scenarios". Memes parametres que
- * evaluate_ccpo_lagrangian_c, sortie : t_ms_out (N,) -- 0.0 si
- * infeasible_scenario[j] (zeta_solve jamais appele dessus, cf. ccpo_sld.hpp).
+ * ccpo_zeta_timing_diag_c — DIAGNOSTIC: INDIVIDUAL time of
+ * each zeta_solve(j), j=0..N-1 (sequential, timed one by one) --
+ * tests the hypothesis "cost dominated by a few 'hard' scenarios (stragglers),
+ * not uniform over the N scenarios". Same parameters as
+ * evaluate_ccpo_lagrangian_c, output: t_ms_out (N,) -- 0.0 if
+ * infeasible_scenario[j] (zeta_solve never called on it, see ccpo_sld.hpp).
  */
 void ccpo_zeta_timing_diag_c(
     int n, int N, int k, int Q, int L, int U,
@@ -260,13 +260,13 @@ void ccpo_zeta_timing_diag_c(
 }
 
 /*
- * ccpo_zeta_omp_timeline_diag_c — DIAGNOSTIC : IDENTIQUE à
- * ccpo_zeta_timing_diag_c, mais la boucle EST parallélisée OpenMP (comme
- * evaluate_ccpo_lagrangian_omp), et chaque itération imprime sur stderr son
- * thread id + heure de début/fin (omp_get_wtime(), horloge murale absolue)
- * -- permet de voir directement si les threads se recouvrent dans le temps
- * (vrai parallélisme) ou s'exécutent en fait en série malgré le thread
- * count correct (contention malloc ? autre verrou global ?).
+ * ccpo_zeta_omp_timeline_diag_c — DIAGNOSTIC: IDENTICAL to
+ * ccpo_zeta_timing_diag_c, but the loop IS parallelized with OpenMP (as
+ * evaluate_ccpo_lagrangian_omp), and each iteration prints on stderr its
+ * thread id + start/end time (omp_get_wtime(), absolute wall clock)
+ * -- shows directly whether the threads overlap in time
+ * (true parallelism) or actually run in series despite the correct thread
+ * count (malloc contention? another global lock?).
  */
 void ccpo_zeta_omp_timeline_diag_c(
     int n, int N, int k, int Q, int L, int U,
@@ -320,15 +320,15 @@ void ccpo_zeta_omp_timeline_diag_c(
 }
 
 /*
- * ccpo_zeta_order_diag_c — DIAGNOSTIC : pourquoi zeta_solve est-il bien plus
- * lent avec lambda_GNN qu'avec lambda=0 ? Hypothese : l'ORDRE DE BRANCHEMENT `order` est
- * calcule UNE fois sur cost_base (cf. evaluate_ccpo_lagrangian) alors que zeta_solve
- * optimise cost_j = cost_base + lambda_j/p_j - Sigma_lambda, different par scenario des
- * que lambda != 0 : le premier plongeon (valeur haute d'abord, dans cet ordre) donne alors
- * un mauvais incumbent -> elagage tardif. mode=0 : `order` fourni ; mode=1 : ordre propre a
- * chaque scenario, argsort(-cost_j). zeta_solve est EXACT quel que soit l'ordre : la valeur
- * ζ_j doit etre identique (verifie cote Python). Sorties (N,) : temps ms, noeuds explores,
- * valeur ζ, faisabilite.
+ * ccpo_zeta_order_diag_c — DIAGNOSTIC: why is zeta_solve much
+ * slower with lambda_GNN than with lambda=0? Hypothesis: the BRANCHING ORDER `order` is
+ * computed ONCE on cost_base (see evaluate_ccpo_lagrangian) whereas zeta_solve
+ * optimizes cost_j = cost_base + lambda_j/p_j - Sigma_lambda, different per scenario as soon
+ * as lambda != 0: the first dive (high value first, in this order) then gives
+ * a bad incumbent -> late pruning. mode=0: `order` given; mode=1: order specific to
+ * each scenario, argsort(-cost_j). zeta_solve is EXACT whatever the order: the value
+ * ζ_j must be identical (checked on the Python side). Outputs (N,): time in ms, nodes explored,
+ * ζ value, feasibility.
  */
 void ccpo_zeta_order_diag_c(
     int n, int N, int k, int Q, int L, int U, int mode,
@@ -414,12 +414,12 @@ void ccpo_zeta_warm_diag_c(
 }
 
 /*
- * ccpo_zeta_branch_diag_c — DIAGNOSTIC : effet de l'ORDRE DE BRANCHEMENT sur zeta_solve (exact
- * dans tous les cas : ζ doit etre identique, verifie cote Python). strategy :
- *   0 naif croissant (0..n-1) | 1 ordre courant (`order`, cost_base desc) | 2 cost_j[i]/sqrt(Sigma_ii) desc
- *   3 Sigma_ii croissant | 4 q* racine (relaxation) decroissant | 5 DYNAMIQUE : argmax q* du noeud, valeurs
- *   par proximite de q* | 6 q* racine statique + valeurs par proximite (isole l'effet de l'ordre des valeurs).
- * Ordres 2,3,4,6 calcules PAR SCENARIO. warm_mode comme zeta_solve (0/1/2).
+ * ccpo_zeta_branch_diag_c — DIAGNOSTIC: effect of the BRANCHING ORDER on zeta_solve (exact
+ * in all cases: ζ must be identical, checked on the Python side). strategy:
+ *   0 naive increasing (0..n-1) | 1 current order (`order`, cost_base desc) | 2 cost_j[i]/sqrt(Sigma_ii) desc
+ *   3 Sigma_ii increasing | 4 root q* (relaxation) decreasing | 5 DYNAMIC: argmax q* of the node, values
+ *   by proximity to q* | 6 static root q* + values by proximity (isolates the effect of the value order).
+ * Orders 2,3,4,6 computed PER SCENARIO. warm_mode as in zeta_solve (0/1/2).
  */
 void ccpo_zeta_branch_diag_c(
     int n, int N, int k, int Q, int L, int U, int strategy, int warm_mode,
@@ -477,8 +477,8 @@ void ccpo_zeta_branch_diag_c(
     }
 }
 
-/* ccpo_zeta_set_config_c / ccpo_zeta_get_config_c — réglage de zeta_solve depuis Python (tests, cf. ccpo_sld.hpp).
- * À appeler hors section parallèle. */
+/* ccpo_zeta_set_config_c / ccpo_zeta_get_config_c — settings of zeta_solve from Python (tests, see ccpo_sld.hpp).
+ * To be called outside a parallel section. */
 void ccpo_zeta_set_config_c(int warm_mode, int branching)
 {
     ccpo_zeta_config().warm_mode = warm_mode;

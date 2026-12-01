@@ -1,12 +1,12 @@
 #pragma once
 /*
- * mkp_problem.hpp — SLDProblem pour le MKP chance-contraint.
+ * mkp_problem.hpp — SLDProblem for the chance-constrained MKP.
  *
- * x ∈ {0,1}^n,  c déterministe,  A_i x ≤ b_i stochastique.
+ * x ∈ {0,1}^n,  c deterministic,  A_i x ≤ b_i stochastic.
  *
- * solve_theta : greedy — x_k = 1 ssi cost_k > 0        O(n)
- * solve_zeta  : B&B exact multi-contraintes (Dantzig)   O(B&B)
- *               (copie de solve_zeta_i_mkp_bb dans mkp_subproblems.hpp)
+ * solve_theta : greedy — x_k = 1 iff cost_k > 0          O(n)
+ * solve_zeta  : exact multi-constraint B&B (Dantzig)      O(B&B)
+ *               (copy of solve_zeta_i_mkp_bb in mkp_subproblems.hpp)
  */
 
 #include "sld_base.hpp"

@@ -1,11 +1,11 @@
-/* Stub libnvshmem_host.so.3 — jamais appelé en pratique : notre usage est
- * inférence GNN mono-GPU (pas de communication multi-GPU distribuée).
- * libtorch_cuda.so a un NEEDED dur sur libtorch_nvshmem.so (bundlé dans le
- * zip libtorch 2.13.0), qui lui-même a un NEEDED dur sur libnvshmem_host.so.3
- * (absent du cluster, pas de module nvshmem). Ce stub fournit juste les
- * symboles versionnés @NVSHMEM nécessaires à la résolution du chargeur
- * dynamique au démarrage — n'importe quel appel réel plantera, mais aucun
- * chemin de notre code n'appelle ces fonctions. */
+/* Stub libnvshmem_host.so.3 — never called in practice: our use is
+ * single-GPU GNN inference (no distributed multi-GPU communication).
+ * libtorch_cuda.so has a hard NEEDED on libtorch_nvshmem.so (bundled in the
+ * libtorch 2.13.0 zip), which itself has a hard NEEDED on libnvshmem_host.so.3
+ * (missing from the cluster, no nvshmem module). This stub only provides the
+ * versioned @NVSHMEM symbols needed for the dynamic loader to resolve
+ * at startup — any actual call would crash, but no
+ * path of our code calls these functions. */
 int nvshmem_free(void) { return 0; }
 int nvshmem_malloc(void) { return 0; }
 int nvshmem_ptr(void) { return 0; }

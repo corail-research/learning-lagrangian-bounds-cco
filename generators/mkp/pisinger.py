@@ -1,45 +1,45 @@
 """
-Générateur d'instances MKP stochastiques selon la procédure de Pisinger.
+Generator of stochastic MKP instances following Pisinger's procedure.
 
-Étape 1 — Instance déterministe (procédure de Pisinger 2004/2005)
+Step 1 — Deterministic instance (Pisinger's procedure, 2004/2005)
 -----------------------------------------------------------------
-Pour n items, m contraintes, tightness α, range R, corrélation c :
+For n items, m constraints, tightness α, range R, correlation c:
 
-  Poids :  w_{i,j} ~ U[1, R]   ∀ i ∈ [m], j ∈ [n]
+  Weights:  w_{i,j} ~ U[1, R]   ∀ i ∈ [m], j ∈ [n]
 
-  Profits (selon corrélation) :
+  Profits (depending on the correlation):
     uncorrelated      : p_j ~ U[1, R]
     weakly_correlated : p_j ~ U[max(1, w̄_j − R/10),  w̄_j + R/10]
-                        où w̄_j = (1/m) Σ_i w_{i,j}
+                        where w̄_j = (1/m) Σ_i w_{i,j}
     strongly_correlated : p_j = round(w̄_j + R/10)
 
-  Capacités : b_i = floor(α × Σ_j w_{i,j})
+  Capacities: b_i = floor(α × Σ_j w_{i,j})
 
-Étape 2 — Perturbation stochastique (procédure Song et al. 2023)
+Step 2 — Stochastic perturbation (procedure of Song et al. 2023)
 -----------------------------------------------------------------
-Identique au générateur Song : μ_j ~ Exp(0.1) tronqué [0,1],
-puis pour chaque scénario k :
-  - fail_j ~ Bernoulli(μ_j) → A^k_{:,j} = 0  si fail
-  - sinon A^k_{i,j} ~ N(A_{i,j}, (0.1 A_{i,j})²), projeté R+
+Identical to the Song generator: μ_j ~ Exp(0.1) truncated to [0,1],
+then for each scenario k:
+  - fail_j ~ Bernoulli(μ_j) → A^k_{:,j} = 0  if fail
+  - otherwise A^k_{i,j} ~ N(A_{i,j}, (0.1 A_{i,j})²), projected onto R+
 
-Instances du B&B : generate_song_tempfile écrit une instance complète (n, m, N scénarios) au format Song lu par
-les binaires MKP ; c'est elle qu'utilisent la collecte (collect/mkp/) et les instances de test (test_paper/mkp/).
+B&B instances: generate_song_tempfile writes a complete instance (n, m, N scenarios) in the Song format read by
+the MKP binaries; this is what the collection (collect/mkp/) and the test instances (test_paper/mkp/) use.
 
-Sortie de la CLI (fichiers OR-Library et jeux de scénarios, hors chaîne de l'article)
+CLI output (OR-Library files and scenario sets, outside the pipeline of the paper)
 ------
   data/mkp/pisinger/
-      pisinger-n{n}-m{m}-a{alpha_pct}-{corr}-r{seed}.txt   ← format OR-Library
+      pisinger-n{n}-m{m}-a{alpha_pct}-{corr}-r{seed}.txt   ← OR-Library format
   data/mkp/datasets-pisinger/
       pisinger-n{n}-m{m}-a{alpha_pct}-{corr}-r{seed}-S{S}.txt
       pisinger-n{n}-m{m}-a{alpha_pct}-{corr}-r{seed}-mu.txt
 
-Utilisation
------------
+Usage
+-----
   python generators/mkp/pisinger.py --n 20 --m 5 --alpha 0.5
   python generators/mkp/pisinger.py --n 20 --m 5 --alpha 0.5 \\
       --correlation weakly_correlated --S_sizes 100 500 --n_reps 5
 
-Sweep rapide (plusieurs n, m ou alpha) :
+Quick sweep (several n, m or alpha):
   python generators/mkp/pisinger.py \\
       --n 10 20 30 --m 3 5 --alpha 0.25 0.5 0.75
 """
@@ -53,21 +53,21 @@ import numpy as np
 
 
 # ---------------------------------------------------------------------------
-# Génération déterministe — Pisinger
+# Deterministic generation — Pisinger
 # ---------------------------------------------------------------------------
 
 def generate_pisinger_instance(n, m, alpha=0.5, R=1000,
                                 correlation="uncorrelated", seed=42):
-    """Génère une instance MKP selon la procédure de Pisinger.
+    """Generates an MKP instance following Pisinger's procedure.
 
-    Retourne un dict {name, n, m, c, A, b, alpha, R, correlation}.
+    Returns a dict {name, n, m, c, A, b, alpha, R, correlation}.
     """
     rng = np.random.default_rng(seed)
 
-    # Poids : w[i, j] = poids de l'item j dans la contrainte i
+    # Weights: w[i, j] = weight of item j in constraint i
     A = rng.integers(1, R + 1, size=(m, n)).astype(float)
 
-    # Profits selon le type de corrélation
+    # Profits depending on the correlation type
     if correlation == "uncorrelated":
         c = rng.integers(1, R + 1, size=n).astype(float)
 
@@ -89,9 +89,9 @@ def generate_pisinger_instance(n, m, alpha=0.5, R=1000,
         raise ValueError(f"correlation inconnue : {correlation!r}  "
                          f"(uncorrelated | weakly_correlated | strongly_correlated)")
 
-    # Capacités : floor(alpha × Σ_j w_{i,j})
+    # Capacities: floor(alpha × Σ_j w_{i,j})
     b = np.floor(alpha * A.sum(axis=1))
-    b = np.maximum(b, 1.0)   # capacité minimale = 1
+    b = np.maximum(b, 1.0)   # minimum capacity = 1
 
     alpha_pct = int(round(alpha * 100))
     name = f"pisinger-n{n}-m{m}-a{alpha_pct}-{correlation[:2]}-r{seed}"
@@ -125,16 +125,16 @@ def save_orlib(inst, output_dir):
 
 
 # ---------------------------------------------------------------------------
-# Perturbation stochastique — Song et al.
+# Stochastic perturbation — Song et al.
 # ---------------------------------------------------------------------------
 
 def draw_mu(n, rng):
-    """μ_j ~ Exp(mean=0.1) tronqué à [0, 1]."""
+    """μ_j ~ Exp(mean=0.1) truncated to [0, 1]."""
     return np.minimum(rng.exponential(scale=0.1, size=n), 1.0)
 
 
 def generate_scenario(A_base, mu, rng):
-    """Génère A^k selon la procédure Song."""
+    """Generates A^k following the Song procedure."""
     m, n = A_base.shape
     A_k  = np.zeros((m, n))
     fail = rng.binomial(1, mu, size=n).astype(bool)
@@ -171,11 +171,11 @@ def generate_song_tempfile(n, m, N, seed,
 
 
 # ---------------------------------------------------------------------------
-# Sortie de la CLI
+# CLI output
 # ---------------------------------------------------------------------------
 
 def generate_all_splits(inst, mu, S_sizes, n_reps, seed_base, output_dir):
-    """Génère les fichiers stochastiques pour tous les S_sizes × n_reps."""
+    """Generates the stochastic files for all S_sizes × n_reps."""
     os.makedirs(output_dir, exist_ok=True)
     name = inst["name"]
     m, n = inst["m"], inst["n"]
@@ -211,12 +211,12 @@ def save_mu(inst, mu, output_dir):
 
 
 # ---------------------------------------------------------------------------
-# Entrée principale
+# Main entry point
 # ---------------------------------------------------------------------------
 
 def run_one(n, m, alpha, R, correlation, S_sizes, n_reps, seed,
             orlib_dir, dataset_dir, verbose=True):
-    """Génère une instance complète (déterministe + stochastique)."""
+    """Generates a complete instance (deterministic + stochastic)."""
     inst = generate_pisinger_instance(n, m, alpha, R, correlation, seed)
 
     if verbose:

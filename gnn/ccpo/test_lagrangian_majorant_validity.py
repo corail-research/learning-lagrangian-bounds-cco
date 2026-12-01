@@ -1,10 +1,10 @@
-"""test_lagrangian_majorant_validity.py — verification NUMERIQUE (petites instances, v* par force brute) de :
-   (a) L(lambda) = sum_j p theta_j - (somme des min_feas plus petits p*delta_j), delta_j = max(0, theta_j - zeta_j),
-       est une borne SUPERIEURE valide de v* ;
-   (b) remplacer zeta_j par un MAJORANT zeta_bar >= zeta_j (ex. zeta+eps, theta) donne L_bar >= L >= v*  (valide, plus lache) ;
-   (c) remplacer zeta_j par un MINORANT (ex. zeta-eps, ou la valeur d'un incumbent non optimal) peut donner L_bar < v*  (INVALIDE).
-Probleme (comme ccpo_sld.hpp, racine, r=0) : v* = max c'x  s.c. x in D, #{j : x'Sigma_j x <= B_j} >= min_feas,
-D = {x entier : sum=Q, |supp|<=k, x_i in {0}U[L,U]}. p_j = 1/N."""
+"""test_lagrangian_majorant_validity.py — NUMERICAL check (small instances, v* by brute force) that:
+   (a) L(lambda) = sum_j p theta_j - (sum of the min_feas smallest p*delta_j), delta_j = max(0, theta_j - zeta_j),
+       is a valid UPPER bound on v*;
+   (b) replacing zeta_j by an UPPER BOUND zeta_bar >= zeta_j (e.g. zeta+eps, theta) gives L_bar >= L >= v*  (valid, looser);
+   (c) replacing zeta_j by a LOWER BOUND (e.g. zeta-eps, or the value of a non-optimal incumbent) can give L_bar < v*  (INVALID).
+Problem (as in ccpo_sld.hpp, root, r=0): v* = max c'x  s.t. x in D, #{j : x'Sigma_j x <= B_j} >= min_feas,
+D = {x integer : sum=Q, |supp|<=k, x_i in {0}U[L,U]}. p_j = 1/N."""
 import itertools
 import numpy as np
 

@@ -1,34 +1,34 @@
 /*
- * dld_solver.cpp — Pipeline générique de l'algorithme DLD.
+ * dld_solver.cpp — Generic pipeline of the DLD algorithm.
  *
- * DLD est la version décomposée de SLD. Le problème original
+ * DLD is the decomposed version of SLD. The original problem
  *
  *   max  c^T x   s.t.  Pr[ x ∈ X^i_1 ∩ … ∩ X^i_m ] ≥ 1−ε
  *
- * est relaxé en dualisant, pour chaque (i,j), le consensus entre les copies
- * x_{i,j} (locales à chaque sous-problème) et la moyenne x̄ :
+ * is relaxed by dualizing, for each (i,j), the consensus between the copies
+ * x_{i,j} (local to each subproblem) and the mean x̄:
  *
  *   L1(λ) = Σ_{i,j} p_{i,j} θ_{i,j}(λ)
  *           − min_y { Σ_i p_i Δ_i(λ) y_i | Σ_i p_i y_i ≥ 1−ε }
  *
- * avec p_{i,j} = p_i / m.
+ * with p_{i,j} = p_i / m.
  *
- * Structure d'une itération
+ * Structure of an iteration
  * ─────────────────────────
- * (A) Λ_sum    = Σ_{i,j} λ_{i,j}                      ← agrégat global
- * (B) Pour chaque (i,j) :
- *       cost_{i,j} = c + λ_{i,j}/p_{i,j} − Λ_sum      ← coût lagrangien
- *       θ_{i,j}   = solve_theta(j, cost_{i,j})          ← max sans contrainte j
- *       ζ_{i,j}   = solve_zeta(i, j, cost_{i,j})        ← max avec contrainte j
- *       δ_{i,j}   = max(0, θ_{i,j} − ζ_{i,j})          ← profit perdu
- * (C) Δ_i       = (1/m) Σ_j δ_{i,j}                   ← pénalité agrégée
- *     y*, val   = knapsack glouton sur Δ               ← sélection des scénarios
- * (D) L1        = Σ_{i,j} p_{i,j} θ_{i,j} − val       ← borne supérieure
- * (E) x̄        = Σ_{i,j} p_{i,j} x_{i,j}*             ← consensus courant
- * (F) g_{i,j}  = x_{i,j}* − x̄                         ← sous-gradient en λ_{i,j}
+ * (A) Λ_sum    = Σ_{i,j} λ_{i,j}                      ← global aggregate
+ * (B) For each (i,j):
+ *       cost_{i,j} = c + λ_{i,j}/p_{i,j} − Λ_sum      ← Lagrangian cost
+ *       θ_{i,j}   = solve_theta(j, cost_{i,j})          ← max without constraint j
+ *       ζ_{i,j}   = solve_zeta(i, j, cost_{i,j})        ← max with constraint j
+ *       δ_{i,j}   = max(0, θ_{i,j} − ζ_{i,j})          ← lost profit
+ * (C) Δ_i       = (1/m) Σ_j δ_{i,j}                   ← aggregated penalty
+ *     y*, val   = greedy knapsack over Δ              ← selection of the scenarios
+ * (D) L1        = Σ_{i,j} p_{i,j} θ_{i,j} − val       ← upper bound
+ * (E) x̄        = Σ_{i,j} p_{i,j} x_{i,j}*             ← current consensus
+ * (F) g_{i,j}  = x_{i,j}* − x̄                         ← subgradient in λ_{i,j}
  *     ||g||²   = Σ_{i,j} ||g_{i,j}||²
- * (G) Logging + critères d'arrêt
- * (H) Mise à jour : λ_{i,j} += step · (x̄ − x_{i,j}*)  ← descente
+ * (G) Logging + stopping criteria
+ * (H) Update: λ_{i,j} += step · (x̄ − x_{i,j}*)        ← descent
  */
 
 #include "dld_solver.hpp"
@@ -40,9 +40,9 @@
 #include <numeric>
 #include <tuple>
 
-// ── Knapsack glouton ──────────────────────────────────────────────────────────
-// min Σ_i p_i z_i Δ_i  s.c.  Σ_i p_i z_i ≥ 1−ε,  z ∈ {0,1}^N
-// Trie par Δ croissant : on sélectionne d'abord les scénarios les moins coûteux.
+// ── Greedy knapsack ───────────────────────────────────────────────────────────
+// min Σ_i p_i z_i Δ_i  s.t.  Σ_i p_i z_i ≥ 1−ε,  z ∈ {0,1}^N
+// Sorts by increasing Δ: the least expensive scenarios are selected first.
 static std::pair<Vec1d, double>
 knapsack_min(const Vec1d& delta, const Vec1d& p, double eps)
 {
@@ -63,7 +63,7 @@ knapsack_min(const Vec1d& delta, const Vec1d& p, double eps)
     return {z, val};
 }
 
-// ── Solveur générique DLD ───────────────────────────────────────────────────
+// ── Generic DLD solver ──────────────────────────────────────────────────────
 DLDResult solve_dld(
     DLDProblem& problem,
     int T, int log_interval, bool verbose,
@@ -78,7 +78,7 @@ DLDResult solve_dld(
     const Vec1d& c   = problem.c();
     const double inv_m = 1.0 / m;
 
-    // λ[i][j] ∈ R^d, initialisé à zéro si non fourni
+    // λ[i][j] ∈ R^d, initialized to zero if not provided
     Vec3d lam = lambda_init.empty()
                 ? Vec3d(N, Vec2d(m, Vec1d(d, 0.0)))
                 : lambda_init;
@@ -98,15 +98,15 @@ DLDResult solve_dld(
     int   iters_run = 0;
     double t_zeta_theta_accum_s = 0.0;  // cf. DLDResult::t_zeta_theta_s
 
-    // Buffers réutilisés à chaque itération
-    // Lambda_sum_i est tenu PAR SCENARIO (N x d) : la dualite faible
-    // theta_i(0) <= mean_j theta_ij(lambda) (idem pour zeta_i) exige
-    // Sum_j lambda[i][j] = 0 pour CHAQUE scenario i ; un centrage global
-    // Sum_{i,j} lambda[i][j] = 0 ne garantit pas la validite de la borne.
+    // Buffers reused at each iteration
+    // Lambda_sum_i is kept PER SCENARIO (N x d): weak duality
+    // theta_i(0) <= mean_j theta_ij(lambda) (likewise for zeta_i) requires
+    // Sum_j lambda[i][j] = 0 for EACH scenario i; a global centering
+    // Sum_{i,j} lambda[i][j] = 0 does not guarantee the validity of the bound.
     Vec2d Lambda_sum_i(N, Vec1d(d));
     Vec1d cost_ij(d);
 
-    // θ_{i,j}, δ_{i,j}, x_{i,j} et x_{i,j}^ζ (N × m × d)
+    // θ_{i,j}, δ_{i,j}, x_{i,j} and x_{i,j}^ζ (N × m × d)
     Vec2d theta_vals(N, Vec1d(m, 0.0));
     Vec2d delta_ij(N,   Vec1d(m, 0.0));
     Vec3d x_theta(N,    Vec2d(m, Vec1d(d, 0.0)));
@@ -118,7 +118,7 @@ DLDResult solve_dld(
 
     for (int t = 0; t < T; ++t) {
 
-        // ── (A) Λ_sum_i = Σ_j λ_{i,j}  (PAR SCENARIO, pas global) ────────────
+        // ── (A) Λ_sum_i = Σ_j λ_{i,j}  (PER SCENARIO, not global) ────────────
         for (int i = 0; i < N; ++i) {
             std::fill(Lambda_sum_i[i].begin(), Lambda_sum_i[i].end(), 0.0);
             for (int j = 0; j < m; ++j)
@@ -126,7 +126,7 @@ DLDResult solve_dld(
                     Lambda_sum_i[i][k] += lam[i][j][k];
         }
 
-        // ── (B) Sous-problèmes θ_{i,j} et ζ_{i,j} ───────────────────────────
+        // ── (B) Subproblems θ_{i,j} and ζ_{i,j} ─────────────────────────────
         auto t_zeta_theta_t0 = std::chrono::high_resolution_clock::now();
         for (int i = 0; i < N; ++i) {
             const double p_ij = p[i] * inv_m;
@@ -136,14 +136,14 @@ DLDResult solve_dld(
                 for (int k = 0; k < d; ++k)
                     cost_ij[k] = c[k] + lam[i][j][k] / p_ij - Lambda_sum_i[i][k] / p[i];
 
-                // θ_{i,j} : max sur le domaine de base, sans contrainte j
+                // θ_{i,j}: max over the base domain, without constraint j
                 auto [vt, xt] = problem.solve_theta(j, cost_ij);
                 theta_vals[i][j] = vt;
                 x_theta[i][j]    = std::move(xt);
 
-                // ζ_{i,j} : max sur le domaine de base, avec contrainte j du scénario i
+                // ζ_{i,j}: max over the base domain, with constraint j of scenario i
                 auto [vz, xz] = problem.solve_zeta(i, j, cost_ij);
-                // δ_{i,j} = profit perdu en imposant la contrainte j
+                // δ_{i,j} = profit lost by imposing constraint j
                 delta_ij[i][j] = std::max(0.0, vt - vz);
                 x_zeta[i][j]   = std::move(xz);
             }
@@ -151,7 +151,7 @@ DLDResult solve_dld(
         t_zeta_theta_accum_s += std::chrono::duration<double>(
             std::chrono::high_resolution_clock::now() - t_zeta_theta_t0).count();
 
-        // ── (C) Pénalité agrégée par scénario + knapsack glouton ─────────────
+        // ── (C) Aggregated penalty per scenario + greedy knapsack ────────────
         // Δ_i = (1/m) Σ_j δ_{i,j}
         for (int i = 0; i < N; ++i) {
             double sum = 0.0;
@@ -171,8 +171,8 @@ DLDResult solve_dld(
         iters_run = t + 1;
 
         // ── (E) x̄ = Σ_{i,j} p_{i,j} x_{i,j}* ──────────────────────────────
-        // Si y*_i = 1, on utilise x^ζ_{i,j} (scénario sélectionné par le knapsack) ;
-        // sinon x^θ_{i,j} (scénario relâché).
+        // If y*_i = 1, x^ζ_{i,j} is used (scenario selected by the knapsack);
+        // otherwise x^θ_{i,j} (relaxed scenario).
         std::fill(x_bar.begin(), x_bar.end(), 0.0);
         for (int i = 0; i < N; ++i) {
             const bool active = (y_star[i] > 0.5);
@@ -183,7 +183,7 @@ DLDResult solve_dld(
             }
         }
 
-        // ── (F) Sous-gradient g_{i,j} = x_{i,j}* − x̄ ; calcul de ||g||² ────
+        // ── (F) Subgradient g_{i,j} = x_{i,j}* − x̄; computation of ||g||² ───
         // ||g||² = Σ_{i,j} ||x_{i,j}* − x̄||²
         double gnorm_sq = 0.0;
         for (int i = 0; i < N; ++i) {
@@ -197,7 +197,7 @@ DLDResult solve_dld(
             }
         }
 
-        // ── (G) Logging + critères d'arrêt ───────────────────────────────────
+        // ── (G) Logging + stopping criteria ──────────────────────────────────
         if (log_interval > 0 && t % log_interval == 0) {
             auto now = std::chrono::high_resolution_clock::now();
             convergence.push_back(L1);
@@ -226,14 +226,14 @@ DLDResult solve_dld(
             if (impr / std::max(std::abs(best_upper), 1e-10) < rel_tol) break;
             best_at_tol_check = best_upper;
         }
-        // Arrêt anticipé : comparaison à une borne déjà connue (ex. forward
-        // GNN root) — cf. doc symétrique sur solve_sld (sld_solver.cpp).
-        // Garde target_bound < 1e17 : cf. commentaire détaillé côté SLD
-        // (sans elle, l'arrêt se déclencherait dès la 1ère itération).
+        // Early stop: comparison with an already known bound (e.g. root GNN
+        // forward) — see the symmetric doc of solve_sld (sld_solver.cpp).
+        // Guard target_bound < 1e17: see the detailed comment on the SLD side
+        // (without it, the stop would trigger at the 1st iteration).
         if (target_bound < 1e17 && best_upper <= target_bound) break;
 
-        // ── (H) Pas de descente + mise à jour λ_{i,j} ────────────────────────
-        // Pas de Polyak si v_lower est fourni, sinon 1/√(t+1).
+        // ── (H) Descent step + update of λ_{i,j} ─────────────────────────────
+        // Polyak step if v_lower is given, otherwise 1/√(t+1).
         double step;
         if (v_lower > -1e17 && gnorm_sq > 1e-14) {
             double gap = L1 - v_lower;

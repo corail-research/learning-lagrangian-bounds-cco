@@ -1,22 +1,22 @@
 /*
- * gecode_bab_gnn_batched.cpp — Implémentation de solve_gecode_bab_mkp_gnn_batched.
+ * gecode_bab_gnn_batched.cpp — Implementation of solve_gecode_bab_mkp_gnn_batched.
  *
- * Boucle DFS + bucketing par n_g, comme gecode_bab_bucketed.cpp (Étape 1),
- * mais ici le calcul de la borne lui-même est différé (pas seulement la
- * décision de pruning) :
+ * DFS loop + bucketing by n_g, where the computation of the bound
+ * itself is deferred (not only the
+ * pruning decision):
  *
- *   pour chaque enfant fraîchement créé :
- *     commit() (fixe la variable, AUCUNE borne) → status() [CHECK CP PUR]
- *     si SS_FAILED/SS_SOLVED ou x entièrement fixé (n_g==n, zone z-branching,
- *       cf. piège corrigé à l'Étape 1) : traité IMMÉDIATEMENT, pas de GNN
- *     sinon (SS_BRANCH, n_g<n) : (x_mask, fp) extraits, poussés dans
+ *   for each freshly created child:
+ *     commit() (fixes the variable, NO bound) → status() [PURE CP CHECK]
+ *     if SS_FAILED/SS_SOLVED or x fully fixed (n_g==n, z-branching zone):
+ *       processed IMMEDIATELY, no GNN
+ *     otherwise (SS_BRANCH, n_g<n): (x_mask, fp) extracted, pushed into
  *       pending[n_g]
  *
- *   au flush d'un bucket (taille K atteinte, ou `open` vide) :
- *     UN SEUL appel gnn_client->query_batch(...) pour tout le bucket
- *     pour chaque membre : post_gnn_bound(ub_int) → SECOND status() [propage
- *       la borne fraîchement postée] → pruning/incumbent contre un snapshot
- *       de best_val (même protocole "en aveugle" que l'Étape 1)
+ *   when a bucket is flushed (size K reached, or `open` empty):
+ *     ONE SINGLE call gnn_client->query_batch(...) for the whole bucket
+ *     for each member: post_gnn_bound(ub_int) → SECOND status() [propagates
+ *       the freshly posted bound] → pruning/incumbent against a snapshot
+ *       of best_val
  */
 
 #include "gecode_bab_gnn_batched.hpp"
@@ -32,7 +32,7 @@
 #include <tuple>
 #include <vector>
 
-// ── greedy_mkp — copie locale (même convention que gecode_bab_bucketed.cpp) ──
+// ── greedy_mkp — local copy (same as in gecode_bab.cpp) ──
 namespace {
 
 std::pair<double, std::vector<int8_t>> greedy_mkp_local(
@@ -85,7 +85,7 @@ std::pair<double, std::vector<int8_t>> greedy_mkp_local(
 struct PendingEntry {
     std::vector<int8_t> x_mask;
     double               fp;
-    Vec2d                b_res;   // déjà à jour (hérité+maintenu incrémentalement, cf. MKPSpaceGNNBatched::b_res)
+    Vec2d                b_res;   // already up to date (inherited + maintained incrementally, see MKPSpaceGNNBatched::b_res)
     int                   outer_depth;
     MKPSpaceGNNBatched*   space;
 };
@@ -107,13 +107,13 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
     if (gnn_node_stride < 1)
         throw std::invalid_argument("solve_gecode_bab_mkp_gnn_batched : gnn_node_stride doit être >= 1");
 
-    // Profondeur (depth = n - ng_depth) au-delà de laquelle on bypass l'appel
-    // GNN — cf. doc sur gnn_max_depth_frac dans gecode_bab_gnn_batched.hpp.
+    // Depth (depth = n - ng_depth) beyond which the GNN call is
+    // bypassed — see the doc of gnn_max_depth_frac in gecode_bab_gnn_batched.hpp.
     const int max_depth_cutoff = static_cast<int>(std::floor(gnn_max_depth_frac * n));
     int64_t nodes_bypassed_depth_cutoff = 0;
-    // Compteur global de candidats GNN (cf. doc sur gnn_node_stride) —
-    // incrémenté UNIQUEMENT quand ng_depth>0 et depth_here<=max_depth_cutoff
-    // (les seuls candidats qui atteindraient sinon un appel GNN).
+    // Global counter of GNN candidates (see the doc of gnn_node_stride) —
+    // incremented ONLY when ng_depth>0 and depth_here<=max_depth_cutoff
+    // (the only candidates that would otherwise reach a GNN call).
     int64_t gnn_call_counter = 0;
     int64_t nodes_bypassed_stride = 0;
 
@@ -150,9 +150,9 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
     int64_t n_bucket_flushes = 0, sum_bucket_fill_at_flush = 0, max_pending_live = 0;
     double t_gnn_graph_build_s = 0.0, t_gnn_forward_s = 0.0, t_gnn_bound_compute_s = 0.0;
 
-    // Proxy "gap à la racine" (cf. doc GNNBatchedBabResult::first_level_bound_value) :
-    // capturé au premier flush du bucket gnn_depth==1 (enfants directs de la
-    // racine — au plus 2, jamais plus, ce bucket ne peut être réalimenté).
+    // "Root gap" proxy (see the doc of GNNBatchedBabResult::first_level_bound_value):
+    // captured at the first flush of the bucket gnn_depth==1 (direct children of the
+    // root — at most 2, never more, this bucket cannot be refilled).
     double  first_level_bound_value     = std::numeric_limits<double>::quiet_NaN();
     int64_t first_level_bound_n_members = 0;
     bool    first_level_captured        = false;
@@ -194,8 +194,8 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
         double best_leaf_val = -std::numeric_limits<double>::infinity();
         MKPSpaceGNNBatched* best_leaf_space = nullptr;
 
-        // Capture le proxy "gap à la racine" sur CE flush si c'est le premier
-        // (et unique — ce bucket ne peut être réalimenté) flush à gnn_depth==1.
+        // Captures the "root gap" proxy on THIS flush if it is the first
+        // (and only — this bucket cannot be refilled) flush at gnn_depth==1.
         const bool capture_first_level = (gnn_depth == 1 && !first_level_captured);
         double first_level_max_ub = -std::numeric_limits<double>::infinity();
 
@@ -204,9 +204,9 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
             double ub = bucket[i].fp + ub_relative[i];
             if (capture_first_level) first_level_max_ub = std::max(first_level_max_ub, ub);
 
-            // Debug : trace nœud par nœud (diagnostic bug faux-optimal batché)
-            // — même format
-            // CSV que gecode_bab.hpp::more(), opt-in via GNN_TRACE_DEBUG.
+            // Debug: node-by-node trace (diagnosis of a false-optimal bug in batched mode)
+            // — same CSV
+            // format as gecode_bab.hpp::more(), opt-in through GNN_TRACE_DEBUG.
             if (std::getenv("GNN_TRACE_DEBUG")) {
                 const int nn = static_cast<int>(x_masks[i].size());
                 std::string mstr; mstr.reserve(nn);
@@ -217,7 +217,7 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
 
             int ub_int = static_cast<int>(std::ceil(ub * MKPSharedData::SCALE));
             sp->post_gnn_bound(ub_int);
-            SpaceStatus cst = sp->status();   // SECOND status() : propage la borne fraîchement postée
+            SpaceStatus cst = sp->status();   // SECOND status(): propagates the freshly posted bound
 
             if (cst == SS_FAILED) { ++fails; delete sp; continue; }
 
@@ -250,8 +250,8 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
         }
     };
 
-    // Racine — IDENTIQUE à gecode_bab.cpp/gecode_bab_bucketed.cpp : aucun
-    // calcul de borne à l'initialisation, seulement la propagation CP.
+    // Root — IDENTICAL to gecode_bab.cpp: no
+    // bound computation at initialization, only CP propagation.
     {
         MKPSpaceGNNBatched* root = new MKPSpaceGNNBatched(&shared);
         SpaceStatus rst = root->status();
@@ -294,29 +294,29 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
         if (depth > max_depth) max_depth = depth;
 
         const Gecode::Choice* c_choice = space->choice();
-        // À calculer AVANT commit() (sur le parent, encore intact) : tant
-        // qu'il reste un x libre, choice()/commit() portent sur x
-        // (SimpleBrancher) et pv.pos/pv.val sont exploitables pour b_res.
-        // Une fois tous les x fixés, c_choice porte sur z (brancher natif
-        // Gecode) — le caster en PosVal serait un comportement indéfini
-        // (cf. doc sur has_free_x, gecode_bab_gnn_batched.hpp).
+        // To compute BEFORE commit() (on the parent, still intact): as long as
+        // a free x remains, choice()/commit() concern x
+        // (SimpleBrancher) and pv.pos/pv.val can be used for b_res.
+        // Once all x are fixed, c_choice concerns z (native Gecode
+        // brancher) — casting it to PosVal would be undefined behavior
+        // (see the doc of has_free_x, gecode_bab_gnn_batched.hpp).
         const bool parent_has_free_x = space->has_free_x();
 
         for (int a = 0; a < 2; ++a) {
             MKPSpaceGNNBatched* child = static_cast<MKPSpaceGNNBatched*>(space->clone());
-            child->commit(*c_choice, a);          // fixe la variable, AUCUNE borne
+            child->commit(*c_choice, a);          // fixes the variable, NO bound
 
-            // b_res : hérité du parent par le clonage ci-dessus ; si CETTE
-            // décision fixe un item x à 1, il faut en soustraire la
-            // contribution (O(N*m)) — rien à faire si fixé à 0, ou si la
-            // décision portait sur z (b_res déjà final, cf. parent_has_free_x).
+            // b_res: inherited from the parent through the cloning above; if THIS
+            // decision fixes an item x to 1, its contribution must be
+            // subtracted (O(N*m)) — nothing to do if fixed to 0, or if the
+            // decision concerned z (b_res already final, see parent_has_free_x).
             if (parent_has_free_x) {
                 const auto& pv = static_cast<const MKPSpaceGNNBatched::SimpleBrancher::PosVal&>(*c_choice);
                 int val = (a == 0) ? 1 : 0;
                 if (val == 1) child->apply_item_fixed(pv.pos);
             }
 
-            SpaceStatus cst = child->status();    // check CP pur (pas encore de borne GNN)
+            SpaceStatus cst = child->status();    // pure CP check (no GNN bound yet)
 
             if (cst == SS_FAILED) { ++fails; delete child; continue; }
 
@@ -329,8 +329,8 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
             const int depth_here = n - ng_depth;
             const bool depth_or_zbranch_bypass = (ng_depth == 0 || depth_here > max_depth_cutoff);
 
-            // Stride : seuls les candidats qui échapperaient au bypass
-            // ci-dessus entrent dans le cycle de comptage (cf. doc sur
+            // Stride: only the candidates that would escape the bypass
+            // above enter the counting cycle (see the doc of
             // gnn_node_stride, gecode_bab_gnn_batched.hpp).
             bool stride_bypass = false;
             if (!depth_or_zbranch_bypass) {
@@ -339,12 +339,12 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
             }
 
             if (depth_or_zbranch_bypass || stride_bypass) {
-                // x entièrement fixé (zone z-branching, même piège corrigé
-                // qu'à l'Étape 1) OU profondeur au-delà de gnn_max_depth_frac
-                // OU pas le tour de ce candidat dans le cycle de stride (cf.
-                // doc sur ces paramètres, gecode_bab_gnn_batched.hpp) :
-                // aucune borne GNN, traitement IMMÉDIAT, identique à la
-                // boucle séquentielle (more() qui retourne false).
+                // x fully fixed (z-branching zone)
+                // OR depth beyond gnn_max_depth_frac
+                // OR not this candidate's turn in the stride cycle (see the
+                // doc of these parameters, gecode_bab_gnn_batched.hpp):
+                // no GNN bound, IMMEDIATE processing, identical to the
+                // sequential loop (more() returning false).
                 if (ng_depth > 0) {
                     if (stride_bypass) ++nodes_bypassed_stride;
                     else                ++nodes_bypassed_depth_cutoff;
@@ -362,8 +362,8 @@ GNNBatchedBabResult solve_gecode_bab_mkp_gnn_batched(
                 continue;
             }
 
-            // ng_depth > 0 et depth_here <= seuil : borne GNN à calculer —
-            // différée dans le bucket.
+            // ng_depth > 0 and depth_here <= threshold: GNN bound to compute —
+            // deferred into the bucket.
             pending[ng_depth].push_back({std::move(x_mask), fp, child->b_res, depth + 1, child});
             max_pending_live = std::max(max_pending_live, count_pending_live());
             if (static_cast<int>(pending[ng_depth].size()) == K)

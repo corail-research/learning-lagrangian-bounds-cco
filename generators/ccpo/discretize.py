@@ -1,33 +1,33 @@
 """
-discretize.py — Discrétisation entière de l'instance (mère + scénarios).
+discretize.py — Integer discretization of the instance (mother + scenarios).
 
-Convertit l'instance mère + les scénarios (facteurs flottants) en entiers, prêts à être
-consommés tels quels par le solveur (Gecode) — aucun arrondi n'a lieu au chargement,
-cf. README.md.
+Converts the mother instance + the scenarios (floating-point factors) into integers, ready to be
+used as is by the solver (Gecode) — no rounding happens at load time,
+see README.md.
 
-Arrondi **vers le bas systématique** (floor) pour Sigma_int : `floor(x) <= x` quel que
-soit le signe de `x`, donc `q'Sigma_int q <= q'Sigma q` pour tout `q >= 0` (quantités de
-portefeuille) — l'ensemble réalisable de la contrainte de risque est élargi
-(relaxation), jamais rétréci.
+**Systematic downward** rounding (floor) for Sigma_int: `floor(x) <= x` whatever
+the sign of `x`, so `q'Sigma_int q <= q'Sigma q` for all `q >= 0` (portfolio
+quantities) — the feasible set of the risk constraint is enlarged
+(relaxation), never shrunk.
 
-`psi_int` est stocké séparément pour préserver la décomposition rang-1 exacte en
-entiers :
+`psi_int` is stored separately to preserve the exact rank-1 decomposition in
+integers:
 
     rank1_diag_int = floor(S * sigma_f_j**2 * beta_j**2)
     psi_int[j]     = Sigma_int[j].diagonal() - rank1_diag_int
 
-`Sigma_bar` (pour `B`) est calculée sur l'instance MERE uniquement (jamais par
-scénario) : le budget de risque `B` doit être commun à tous les scénarios.
+`Sigma_bar` (for `B`) is computed on the MOTHER instance only (never per
+scenario): the risk budget `B` must be common to all scenarios.
 
-Checks bloquants (exception explicite en cas de violation) :
+Blocking checks (explicit exception on violation):
 
-    1. PSD sur les flottants, avant tout arrondi.
-    2. psi > 0 et psi_int[j] > 0 pour tout j.
-    3. Symétrie de Sigma_int[j], diagonale strictement positive.
-    4. Faisabilité structurelle k*L <= Q <= k*U.
-    5. Non-débordement : max|Sigma_int| * Q**2 < 2**30.
+    1. PSD on the floats, before any rounding.
+    2. psi > 0 and psi_int[j] > 0 for all j.
+    3. Symmetry of Sigma_int[j], strictly positive diagonal.
+    4. Structural feasibility k*L <= Q <= k*U.
+    5. No overflow: max|Sigma_int| * Q**2 < 2**30.
 
-Toute violation lève une exception explicite (échec bruyant, pas de warning).
+Any violation raises an explicit exception (loud failure, no warning).
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ INT64_SAFE_BOUND = 2**30
 
 
 def check_structural_feasibility(Q: int, k: int, L: int, U: int) -> None:
-    """Check 4 : k*L <= Q <= k*U. Échec bruyant (ValueError), pas de warning."""
+    """Check 4: k*L <= Q <= k*U. Loud failure (ValueError), no warning."""
     if not (k * L <= Q <= k * U):
         raise ValueError(
             f"instance infaisable structurellement : k*L={k * L} <= Q={Q} <= k*U={k * U} "
@@ -56,7 +56,7 @@ def check_structural_feasibility(Q: int, k: int, L: int, U: int) -> None:
 
 @dataclass
 class DiscretizedInstance:
-    """Instance CCPO entière, prête pour l'écriture texte (cf. writers.py)."""
+    """Integer CCPO instance, ready for text writing (see writers.py)."""
 
     n: int
     N: int
@@ -71,7 +71,7 @@ class DiscretizedInstance:
     S: int
     S_c: int
     gamma: float
-    sigma_bar: float  # Sigma_bar de l'instance mère (flottant, avant discrétisation)
+    sigma_bar: float  # Sigma_bar of the mother instance (float, before discretization)
 
 
 def discretize_instance(
@@ -85,14 +85,14 @@ def discretize_instance(
     S_c: int = S_C_DEFAULT,
     gamma: float = GAMMA_DEFAULT,
 ) -> DiscretizedInstance:
-    """Discrétise (mother, scenarios) en entiers, avec les checks bloquants 1-5."""
+    """Discretizes (mother, scenarios) into integers, with the blocking checks 1-5."""
     n = mother.n
     N = scenarios.N
 
-    # Check 4 -- fail-fast, indépendant des matrices.
+    # Check 4 -- fail-fast, independent of the matrices.
     check_structural_feasibility(Q, k, L, U)
 
-    # Check 1 -- PSD sur les flottants, avant tout arrondi.
+    # Check 1 -- PSD on the floats, before any rounding.
     min_eigval = min(np.linalg.eigvalsh(scenarios.Sigma[j]).min() for j in range(N))
     if min_eigval <= -1e-12:
         raise RuntimeError(
@@ -100,20 +100,20 @@ def discretize_instance(
             "avant discrétisation -- check 1 bloquant."
         )
 
-    # Check 2 (partie flottante) -- garanti par construction en amont (instance.py,
-    # scenarios.py) ; revérifié ici par défense en profondeur.
+    # Check 2 (float part) -- guaranteed by construction upstream (instance.py,
+    # scenarios.py); checked again here as defense in depth.
     if np.any(mother.psi <= 0) or np.any(scenarios.psi <= 0):
         raise RuntimeError("discretize_instance: psi <= 0 détecté avant discrétisation.")
 
-    Sigma_bar = mother.Sigma_bar  # calculée sur la MERE uniquement
+    Sigma_bar = mother.Sigma_bar  # computed on the MOTHER only
 
     c_int = np.floor(S_c * mother.c).astype(np.int64)
     B = int(np.floor(S * gamma * Sigma_bar)) * Q**2
 
     Sigma_int = np.floor(S * scenarios.Sigma).astype(np.int64)
 
-    # Check 5 -- non-débordement, avant tout usage aval. Comparaison en int Python
-    # (précision arbitraire) pour ne pas déborder dans le calcul du check lui-même.
+    # Check 5 -- no overflow, before any downstream use. Comparison in Python int
+    # (arbitrary precision) so that the check itself cannot overflow.
     max_abs = int(np.abs(Sigma_int).max())
     if max_abs * Q**2 >= INT64_SAFE_BOUND:
         raise ValueError(
@@ -128,7 +128,7 @@ def discretize_instance(
     diag_int = np.diagonal(Sigma_int, axis1=1, axis2=2)  # (N, n)
     psi_int = diag_int - rank1_diag_int
 
-    # Check 2 (partie entière) -- bloquant.
+    # Check 2 (integer part) -- blocking.
     if np.any(psi_int <= 0):
         n_bad = int((psi_int <= 0).sum())
         raise RuntimeError(
@@ -137,7 +137,7 @@ def discretize_instance(
             "à psi)."
         )
 
-    # Check 3 -- symétrie et diagonale strictement positive.
+    # Check 3 -- symmetry and strictly positive diagonal.
     if not np.array_equal(Sigma_int, np.transpose(Sigma_int, (0, 2, 1))):
         raise RuntimeError("discretize_instance: Sigma_int non symétrique -- check 3 bloquant.")
     if np.any(diag_int <= 0):

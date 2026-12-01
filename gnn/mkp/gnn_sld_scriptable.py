@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
 """
-gnn_sld_scriptable.py — Réimplémentation du GNN SLD (train_SLD_sd_edit.GNN) en
-torch pur (sans torch_geometric), scriptable via torch.jit.script, pour
-l'inférence C++ via torch::jit::load() (cf. solver_bab/mkp/gnn_sd_edit_native.cpp).
+gnn_sld_scriptable.py — Reimplementation of the SLD GNN (train_SLD_sd_edit.GNN) in
+pure torch (without torch_geometric), scriptable with torch.jit.script, for
+C++ inference through torch::jit::load() (see solver_bab/mkp/gnn_sd_edit_native.cpp).
 
-Pourquoi une réimplémentation et pas juste torch.jit.script(model) directement :
-torch_geometric.data.Data utilise des méthodes à arguments variables
-(*args, **kwargs) que TorchScript ne compile pas ("Compiled functions can't
-take variable number of arguments"). GatedGraphConv/MessagePassing héritent
-de cette incompatibilité par transitivité.
+Why a reimplementation and not simply torch.jit.script(model):
+torch_geometric.data.Data uses methods with variable arguments
+(*args, **kwargs) that TorchScript does not compile ("Compiled functions can't
+take variable number of arguments"). GatedGraphConv/MessagePassing inherit
+this incompatibility transitively.
 
-Cette classe prend des tenseurs explicites (X, edge_index, edge_weight,
-context, n_g) au lieu d'un objet Data, et réimplémente GatedGraphConv à la
-main (matmul par couche + index_add_ pour l'agrégation + GRUCell) — même
-algorithme que torch_geometric.nn.GatedGraphConv (cf. sa docstring), vérifié
-par la référence PyG plus bas. Le pooling item/scénario exploite l'invariant
-"un seul graphe par appel B&B, nœuds ordonnés i*n_g+k" : un simple reshape
-remplace le scatter par batch générique de PyG (valide uniquement en dehors
-d'un batch — jamais utilisé pour l'entraînement, seulement l'inférence).
+This class takes explicit tensors (X, edge_index, edge_weight,
+context, n_g) instead of a Data object, and reimplements GatedGraphConv by
+hand (matmul per layer + index_add_ for the aggregation + GRUCell) — same
+algorithm as torch_geometric.nn.GatedGraphConv (see its docstring), checked
+against the PyG reference below. The item/scenario pooling exploits the invariant
+"a single graph per B&B call, nodes ordered i*n_g+k": a simple reshape
+replaces the generic per-batch scatter of PyG (valid only outside
+a batch — never used for training, only for inference).
 
-Les noms de paramètres (embed.*, conv1.weight, conv1.rnn.*, ...) sont
-IDENTIQUES à train_SLD_sd_edit.GNN, donc load_state_dict(strict=True)
-fonctionne directement depuis un checkpoint existant.
+The parameter names (embed.*, conv1.weight, conv1.rnn.*, ...) are
+IDENTICAL to train_SLD_sd_edit.GNN, so load_state_dict(strict=True)
+works directly from an existing checkpoint.
 """
 from __future__ import annotations
 
@@ -62,18 +62,18 @@ class GatedGraphConvScriptable(nn.Module):
 
 class GNNScriptable(nn.Module):
     """
-    Port de train_SLD_sd_edit.GNN pour un graphe UNIQUE (jamais batché —
-    toujours le cas en B&B, un appel = un nœud = un graphe).
+    Port of train_SLD_sd_edit.GNN for a SINGLE graph (never batched —
+    always the case in the B&B, one call = one node = one graph).
 
     forward(X, edge_index, edge_weight, context, n_g) -> lam (V,)
-    lam est BRUT (pas encore mis à l'échelle par c_scale/N — fait par l'appelant,
-    comme gnn_sld_native.cpp, car c_scale/N ne sont pas des poids du modèle).
+    lam is RAW (not yet scaled by c_scale/N — done by the caller,
+    as in gnn_sld_native.cpp, since c_scale/N are not model weights).
 
-    Le recentrage (center_lam, cf. gnn_inference_server.py::apply_center) est
-    appliqué ICI, sur h_out avant mise à l'échelle — licite car centering et
-    multiplication par un scalaire (c_scale/N, identique pour tout le graphe)
-    commutent : (h - mean(h))·s = h·s - mean(h·s). Ça permet au module
-    exporté d'être autonome (pas de méta-fichier séparé à lire côté C++).
+    The recentering (center_lam) is
+    applied HERE, on h_out before scaling — legitimate since centering and
+    multiplication by a scalar (c_scale/N, identical for the whole graph)
+    commute: (h - mean(h))·s = h·s - mean(h·s). This makes the exported
+    module self-contained (no separate meta-file to read on the C++ side).
     """
 
     def __init__(self, m: int, hidden: int, use_max_pool: bool, center_lam: bool):
@@ -82,7 +82,7 @@ class GNNScriptable(nn.Module):
         self.hidden = hidden
         self.use_max_pool = use_max_pool
         self.center_lam = center_lam
-        self.CONTEXT_DIM = 9   # attribut d'instance (pas de classe) : requis par TorchScript
+        self.CONTEXT_DIM = 9   # instance attribute (not a class attribute): required by TorchScript
         node_dim = 7 * m + 5
 
         self.embed = nn.Sequential(

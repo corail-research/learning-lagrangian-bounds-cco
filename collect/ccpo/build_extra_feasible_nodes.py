@@ -1,19 +1,19 @@
 """
-build_extra_feasible_nodes.py — complète le jeu d'entraînement CCPO à ~10k nœuds FAISABLES.
+build_extra_feasible_nodes.py — completes the CCPO training set to ~10k FEASIBLE nodes.
 
-Contexte : la sélection historique (target_graphs 10000, seed 42, split 0.8) donne 8008 nœuds train dont 1431 au
-sous-arbre prouvé infaisable (infeasible_nodes/node_labels.jsonl), exclus de la perte -> 6577 vus par epoch.
-Ici on tire, dans les pools BRUTS (collect_campaign_v2/nodes_n*_N*.txt), des nœuds supplémentaires jusqu'à atteindre
---target_train_per_cell nœuds faisables train par cellule, SANS toucher la VAL :
-  - instances de la VAL (split seed 42) interdites ; instances non encore utilisées par le train en priorité,
-    round-robin (1 nœud par instance puis on recommence), comme stratified_select ;
-  - quota de racines = root_frac du complément ; nœuds déjà présents (ligne identique) dans le fichier curaté exclus ;
-  - critère de la curation historique (curate_feasible_examples.is_feasible : feuilles rejetées, >= min_feas
-    scénarios avec ζ faisable à λ = 0), PUIS faisabilité EXACTE du sous-arbre (même critère que find_infeasible_nodes.py) : force brute sur les variables
-    libres, une affectation au moins satisfait >= min_feas scénarios sur la solution complète (tous les scénarios,
-    indépendant du presolve) ; "unknown" (énumération > cap) rejeté.
-Instances : drapeaux du presolve exact (collect_campaign_v2_presolve_exact), mêmes ids que le pool brut.
-Sorties (dossier --out_dir NEUF) : nodes_n*_N*_extra.txt (lignes brutes du pool, format inchangé), extra_labels.jsonl.
+Context: the historical selection (target_graphs 10000, seed 42, split 0.8) gives 8008 training nodes, 1431 of
+which have a subtree proven infeasible (infeasible_nodes/node_labels.jsonl) and are excluded from the loss -> 6577 seen per epoch.
+Here we draw additional nodes from the RAW pools (collect_campaign_v2/nodes_n*_N*.txt) until reaching
+--target_train_per_cell feasible training nodes per cell, WITHOUT touching VAL:
+  - VAL instances (split seed 42) are forbidden; instances not yet used by the training set come first,
+    round-robin (1 node per instance, then start over), as in stratified_select;
+  - root quota = root_frac of the complement; nodes already present (identical line) in the curated file are excluded;
+  - criterion of the historical curation (curate_feasible_examples.is_feasible: leaves rejected, >= min_feas
+    scenarios with ζ feasible at λ = 0), THEN EXACT feasibility of the subtree (same criterion as find_infeasible_nodes.py): brute force over the
+    free variables, at least one assignment satisfies >= min_feas scenarios on the complete solution (all scenarios,
+    independent of the presolve); "unknown" (enumeration > cap) is rejected.
+Instances: flags of the exact presolve (collect_campaign_v2_presolve_exact), same ids as the raw pool.
+Outputs (NEW --out_dir folder): nodes_n*_N*_extra.txt (raw pool lines, unchanged format), extra_labels.jsonl.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from ccpo_dataset import load_nodes_ccpo  # noqa: E402,F401
 from ccpo_bruteforce import gen_free  # noqa: E402
 from ccpo_dataset import CCPONodeRecord  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from curate_feasible_examples import is_feasible as curation_ok  # noqa: E402  (critère de la curation historique)
+from curate_feasible_examples import is_feasible as curation_ok  # noqa: E402  (criterion of the historical curation)
 
 CELLS = None
 CAP = 5_000_000
@@ -47,10 +47,10 @@ def check(t):
     depth = int(p[1])
     q = np.array([int(x) for x in p[3:]], dtype=np.int64)
     free = np.where(q < 0)[0]
-    # 1) critère de la curation historique (feuilles rejetées ; >= min_feas scénarios avec ζ faisable à λ = 0)
+    # 1) criterion of the historical curation (leaves rejected; >= min_feas scenarios with ζ feasible at λ = 0)
     if not curation_ok(inst, CCPONodeRecord(int(p[0]), depth, float(p[2]), q)):
         return line, "rejet_curation", int(len(free)), 0
-    # 2) faisabilité exacte du sous-arbre (find_infeasible_nodes.py)
+    # 2) exact feasibility of the subtree (find_infeasible_nodes.py)
     if depth == 0:
         return line, "feasible", int(len(free)), 0
     v_fixed = np.where(q > 0, q, 0).astype(np.float64)
@@ -95,7 +95,7 @@ def main():
     summary = {}
 
     lab_f = open(out / "extra_labels.jsonl", "x")
-    with Pool(a.procs) as pool:                       # fork : CELLS hérité
+    with Pool(a.procs) as pool:                       # fork: CELLS inherited
         for (n, N) in sorted(CELLS):
             if a.smoke and (n, N) != (10, 100):
                 continue
@@ -119,13 +119,13 @@ def main():
                     else:
                         nonroots.setdefault(i, []).append(line)
             rng.shuffle(roots)
-            # racines : instances non utilisées par le train d'abord
+            # roots: instances not used by the training set first
             roots.sort(key=lambda l: (n, N, int(l.split(",", 1)[0])) in train_inst)
             order = sorted(nonroots, key=lambda i: ((n, N, i) in train_inst, rng.random()))
             for i in order:
                 rng.shuffle(nonroots[i])
 
-            def rr():                                 # round-robin 1 nœud / instance
+            def rr():                                 # round-robin, 1 node / instance
                 k = 0
                 while True:
                     any_left = False

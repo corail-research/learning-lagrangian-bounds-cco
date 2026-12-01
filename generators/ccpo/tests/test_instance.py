@@ -1,8 +1,8 @@
 """
-Tests du tirage de l'instance mère.
+Tests of the draw of the mother instance.
 
-Le test central est `test_target_statistics_over_many_draws` : sur 1000 tirages à n=20,
-(rho_bar, sigma_bar, Sigma_bar) doivent tomber dans les plages cibles (check 6).
+The central test is `test_target_statistics_over_many_draws`: over 1000 draws at n=20,
+(rho_bar, sigma_bar, Sigma_bar) must fall in the target ranges (check 6).
 """
 
 from __future__ import annotations
@@ -26,14 +26,14 @@ def _rng(seed: int = 0) -> np.random.Generator:
 
 
 def _spearman(x: np.ndarray, y: np.ndarray) -> float:
-    """Corrélation de rang, sans dépendance à scipy : Pearson sur les rangs."""
+    """Rank correlation, without depending on scipy: Pearson on the ranks."""
     rank_x = np.argsort(np.argsort(x))
     rank_y = np.argsort(np.argsort(y))
     return float(np.corrcoef(rank_x, rank_y)[0, 1])
 
 
 # ---------------------------------------------------------------------------
-# Déterminisme
+# Determinism
 # ---------------------------------------------------------------------------
 
 
@@ -53,15 +53,15 @@ def test_determinism_different_seed_differs():
 
 
 def test_episode_rngs_determinism_and_independence():
-    """Même (seed_master, ep_id, n_episodes) -> même instance mère, indépendamment de N."""
+    """Same (seed_master, ep_id, n_episodes) -> same mother instance, independently of N."""
     rng_nom_a, _ = episode_rngs(seed_master=123, ep_id=0, n_episodes=10)
     rng_nom_b, _ = episode_rngs(seed_master=123, ep_id=0, n_episodes=10)
     inst_a = draw_mother_instance(rng_nom_a, n=20)
     inst_b = draw_mother_instance(rng_nom_b, n=20)
     np.testing.assert_array_equal(inst_a.Sigma, inst_b.Sigma)
 
-    # changer n_episodes ne doit pas changer le flux "nominal" de l'épisode 0
-    # (spawn hiérarchique : le sous-flux nominal ne dépend que de ep_seq, pas de N)
+    # changing n_episodes must not change the "nominal" stream of episode 0
+    # (hierarchical spawn: the nominal substream depends only on ep_seq, not on N)
     rng_nom_c, _ = episode_rngs(seed_master=123, ep_id=0, n_episodes=999)
     inst_c = draw_mother_instance(rng_nom_c, n=20)
     np.testing.assert_array_equal(inst_a.Sigma, inst_c.Sigma)
@@ -73,7 +73,7 @@ def test_episode_rngs_rejects_out_of_range_ep_id():
 
 
 # ---------------------------------------------------------------------------
-# Forme / positivité (check 1-3 partiels, à l'échelle de l'instance mère)
+# Shape / positivity (partial checks 1-3, at the scale of the mother instance)
 # ---------------------------------------------------------------------------
 
 
@@ -101,21 +101,21 @@ def test_symmetric_and_psd():
 
 
 def test_psi_rejects_when_h_forced_to_one():
-    """psi_i <= 0 doit lever une exception explicite (check 2, pas un warning silencieux)."""
+    """psi_i <= 0 must raise an explicit exception (check 2, not a silent warning)."""
     rng = _rng(0)
     with pytest.raises(RuntimeError):
         draw_mother_instance(rng, n=5, h_alpha=1e6, h_beta=1e-6)
 
 
 # ---------------------------------------------------------------------------
-# Check 6 — statistiques cibles de l'instance mère
+# Check 6 — target statistics of the mother instance
 # ---------------------------------------------------------------------------
 
 
 def test_target_statistics_over_many_draws():
     """
-    Sur 1000 tirages à n=20, les moyennes agrégées de rho_bar,
-    sigma_bar et Sigma_bar doivent tomber dans les plages du check 6.
+    Over 1000 draws at n=20, the aggregated means of rho_bar,
+    sigma_bar and Sigma_bar must fall in the ranges of check 6.
     """
     n_draws = 1000
     rho_bars = np.empty(n_draws)
@@ -139,7 +139,7 @@ def test_target_statistics_over_many_draws():
     assert 0.042 <= sigma_bar <= 0.050, f"sigma_bar={sigma_bar} hors [0.042, 0.050]"
     assert 9e-4 <= Sigma_bar <= 1.4e-3, f"Sigma_bar={Sigma_bar} hors [9e-4, 1.4e-3]"
 
-    # c_bar (cible ~3.5e-3) n'a pas de plage fixée : reporté à titre informatif seulement.
+    # c_bar (target ~3.5e-3) has no fixed range: reported for information only.
     print(
         f"[stats check 6] rho_bar={rho_bar:.4f} sigma_bar={sigma_bar:.5f} "
         f"Sigma_bar={Sigma_bar:.6f} c_bar={c_bars.mean():.5f}"
@@ -147,7 +147,7 @@ def test_target_statistics_over_many_draws():
 
 
 # ---------------------------------------------------------------------------
-# capm_alignment — question ouverte, testée pour son comportement, pas pour une valeur
+# capm_alignment — open question, tested for its behavior, not for a value
 # ---------------------------------------------------------------------------
 
 
@@ -161,7 +161,7 @@ def test_capm_alignment_zero_is_noop():
 
 
 def test_capm_alignment_increases_rank_correlation():
-    """Un rho plus grand doit induire une corrélation de rang (Spearman) plus forte."""
+    """A larger rho must induce a stronger rank correlation (Spearman)."""
     rng = np.random.default_rng(3)
     c = rng.lognormal(mean=math.log(2.5e-3), sigma=0.85, size=500)
     h = rng.beta(5.0, 4.4, size=500)

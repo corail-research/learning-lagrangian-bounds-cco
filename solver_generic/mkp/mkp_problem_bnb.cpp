@@ -1,11 +1,11 @@
 /*
- * mkp_problem_bnb.cpp — solve_zeta par Branch-and-Bound exact (variante de ref.).
+ * mkp_problem_bnb.cpp — solve_zeta by exact Branch-and-Bound (reference variant).
  *
- * Algorithme identique à l'implémentation originale de mkp_problem.cpp avant
- * l'introduction de CP-SAT.  Conservé pour comparaison expérimentale.
+ * Algorithm identical to the original implementation of mkp_problem.cpp before
+ * CP-SAT was introduced.  Kept for experimental comparison.
  *
- * Borne supérieure LP par colonne (Dantzig) sur chaque dimension,
- * minimum sur les dimensions → upper bound tight en 1D.
+ * LP upper bound per column (Dantzig) on each dimension,
+ * minimum over the dimensions → tight upper bound in 1D.
  */
 
 #include "mkp_problem_bnb.hpp"
@@ -89,7 +89,7 @@ std::pair<double, Vec1d> MKPProblemBnB::solve_zeta(int i, const Vec1d& cost) con
     }
     if (active.empty()) return {val_free, std::move(x_out)};
 
-    // Tri surrogate décroissant
+    // Decreasing surrogate sort
     std::sort(active.begin(), active.end(), [&](int a, int b_idx) {
         double wa = 0.0, wb = 0.0;
         for (int j = 0; j < m_; ++j) {

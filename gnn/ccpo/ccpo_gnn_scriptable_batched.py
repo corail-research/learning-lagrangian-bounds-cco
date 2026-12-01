@@ -1,49 +1,49 @@
 #!/usr/bin/env python3
 """
-ccpo_gnn_scriptable_batched.py — Port TorchScript-able, BATCHÉ, de
-ccpo_gnn_model.CCPOGNN (cf. ccpo_gnn_model.py) -- sur le patron exact de
-gnn_sd_edit_scriptable_batched.py (MKP) : mêmes raisons (torch_geometric.data.Data
-et GatedGraphConv/MessagePassing ne sont pas scriptables, cf. docstring
-gnn_sld_scriptable.py), même stratégie de batching bloc-diagonal (B graphes
-empilés, topologie dupliquée B fois avec offset, SANS arête inter-graphe).
+ccpo_gnn_scriptable_batched.py — TorchScript-able, BATCHED port of
+ccpo_gnn_model.CCPOGNN (see ccpo_gnn_model.py) -- on the exact pattern of
+gnn_sd_edit_scriptable_batched.py (MKP): same reasons (torch_geometric.data.Data
+and GatedGraphConv/MessagePassing are not scriptable, see the docstring of
+gnn_sld_scriptable.py), same block-diagonal batching strategy (B graphs
+stacked, topology duplicated B times with an offset, WITHOUT inter-graph edges).
 
-Différence structurelle avec MKP à noter AVANT d'utiliser ce module dans le
-futur driver B&B : côté MKP, le graphe contient TOUJOURS les N scénarios
-(v_per_graph = N*n_g fixe pour toute l'instance). Côté CCPO, ccpo_graph.py
-n'inclut QUE les scénarios ELIGIBLES (non presolve-infeasibles, cf.
-ccpo_graph.build_node_features) -- mais comme la présolve est calculée UNE
-FOIS par INSTANCE (jamais par nœud, cf. CCPOInstanceRecord.infeasible utilisé
-identique à chaque nœud dans build_from_example), n_eligible est CONSTANT
-pour TOUS les nœuds d'un même run B&B (une seule instance résolue à la fois,
-comme solve_gecode_bab_mkp_gnn_batched côté MKP) -- donc le bucketing par
-n_free SEUL suffit à garantir un v_per_graph uniforme dans un batch, exactement
-comme le bucketing par n_g suffit côté MKP. Documenté ici car un bucketing par
-(n_free, n_eligible) serait une erreur de sur-ingénierie non justifiée.
+Structural difference with MKP to note BEFORE using this module in the
+B&B driver: on the MKP side, the graph ALWAYS contains the N scenarios
+(v_per_graph = N*n_g fixed for the whole instance). On the CCPO side, ccpo_graph.py
+includes ONLY the ELIGIBLE scenarios (not presolve-infeasible, see
+ccpo_graph.build_node_features) -- but since the presolve is computed ONCE
+per INSTANCE (never per node, see CCPOInstanceRecord.infeasible used
+unchanged at each node in build_from_example), n_eligible is CONSTANT
+for ALL the nodes of one B&B run (a single instance solved at a time,
+as solve_gecode_bab_mkp_gnn_batched on the MKP side) -- so bucketing by
+n_free ALONE is enough to guarantee a uniform v_per_graph within a batch, exactly
+as bucketing by n_g is enough on the MKP side. Documented here because bucketing by
+(n_free, n_eligible) would be an unjustified over-engineering mistake.
 
-Mêmes noms de paramètres que CCPOGNN (embed.*, conv1.weight/conv1.rnn.*,
+Same parameter names as CCPOGNN (embed.*, conv1.weight/conv1.rnn.*,
 norm1.*, conv2.*, norm2.*, proj.*, norm_ctx.*, head.*) → load_state_dict
-(strict=True) fonctionne directement depuis un checkpoint de production
-existant (ex. ckpt_ccpo_gnn_mkpscheme_ep0030.pt), aucun réentraînement requis.
+(strict=True) works directly from an existing production
+checkpoint (e.g. ckpt_ccpo_gnn_mkpscheme_ep0030.pt), no retraining needed.
 
-Convention de layout des nœuds (DOIT rester synchronisée avec
-ccpo_graph.build_node_features) : pour un graphe, nœud d'indice
-s*n_free + i correspond au (s-ième scénario ÉLIGIBLE, actif libre i) --
-scénario-majeur, actif-mineur. C'est ce qui permet le pooling par simple
-reshape (B, n_eligible, n_free, dim) ci-dessous, sans scatter générique.
+Node layout convention (MUST stay in sync with
+ccpo_graph.build_node_features): for one graph, the node of index
+s*n_free + i corresponds to (s-th ELIGIBLE scenario, free asset i) --
+scenario-major, asset-minor. This is what allows pooling by a simple
+reshape (B, n_eligible, n_free, dim) below, without a generic scatter.
 
-forward(X, edge_index, context, n_free, n_eligible, B) :
-  X          : (B*V, NODE_DIM)   — V = n_eligible * n_free, V identique pour tout le batch
-  edge_index : (2, B*E)          — topologie dupliquée B fois avec offset b*V
-  context    : (B, CONTEXT_DIM)  — un contexte distinct par membre du batch
-  n_free, n_eligible, B : int    — partagés par construction (une instance, un n_free par bucket)
-  retour     : h_out (B*V,) BRUT (pas encore mis à l'échelle par c_scale/N,
-               comme ccpo_gnn_model.CCPOGNN.forward) -- l'appelant applique
-               h_out * c_scale / N, cf. build_lambda_tensor/predict_lambda.
+forward(X, edge_index, context, n_free, n_eligible, B):
+  X          : (B*V, NODE_DIM)   — V = n_eligible * n_free, V identical for the whole batch
+  edge_index : (2, B*E)          — topology duplicated B times with offset b*V
+  context    : (B, CONTEXT_DIM)  — one distinct context per batch member
+  n_free, n_eligible, B : int    — shared by construction (one instance, one n_free per bucket)
+  returns    : RAW h_out (B*V,) (not yet scaled by c_scale/N,
+               as ccpo_gnn_model.CCPOGNN.forward) -- the caller applies
+               h_out * c_scale / N, see build_lambda_tensor/predict_lambda.
 
-Pas d'edge_weight (aucune pondération d'arête côté CCPO, contrairement à la
-variante DLD de MKP) -- GatedGraphConvScriptable réutilisée telle quelle avec
-un vecteur de poids constant à 1 (cf. torch.ones dans make_batched_edges
-ci-dessous), strictement équivalent à une agrégation non pondérée.
+No edge_weight (no edge weighting on the CCPO side, unlike the
+DLD variant of MKP) -- GatedGraphConvScriptable reused as is with
+a constant weight vector equal to 1 (see torch.ones in make_batched_edges
+below), strictly equivalent to an unweighted aggregation.
 """
 from __future__ import annotations
 
@@ -64,8 +64,8 @@ CONTEXT_DIM = 11
 
 
 class CCPOGNNScriptableBatched(nn.Module):
-    """Port batché, scriptable, de ccpo_gnn_model.CCPOGNN. Mêmes noms de
-    paramètres -- voir docstring du module pour le contrat de layout."""
+    """Batched, scriptable port of ccpo_gnn_model.CCPOGNN. Same parameter
+    names -- see the module docstring for the layout contract."""
 
     def __init__(self, hidden: int = 64, gnn_iters: int = 2, use_max_pool: bool = True,
                  node_dim: int = NODE_DIM, feat_version: int = 1, edge_mode: int = 0,
@@ -73,18 +73,18 @@ class CCPOGNNScriptableBatched(nn.Module):
         super().__init__()
         self.hidden = hidden
         self.use_max_pool = use_max_pool
-        # Attributs lus par le backend C++ (gnn_ccpo_native_batched.cpp) AVANT freeze
-        # pour choisir le constructeur de features et les poids d'arêtes. Absents des
-        # anciens exports -> le C++ retombe sur (1, 0) = comportement d'origine.
+        # Attributes read by the C++ backend (gnn_ccpo_native_batched.cpp) BEFORE freezing
+        # to choose the feature builder and the edge weights. Missing from
+        # old exports -> the C++ falls back to (1, 0) = original behavior.
         self.feat_version = feat_version
         self.edge_mode = edge_mode
         self.center_lam = center_lam
         self.relu_h1 = relu_h1
-        # CORRECTIF : TorchScript refuse de fermer sur une
-        # variable GLOBALE de module referencee dans forward() ("python value
+        # FIX: TorchScript refuses to close over a
+        # module GLOBAL variable referenced in forward() ("python value
         # of type 'int' cannot be used as a value... closed over global
-        # variable") -- doit etre un attribut self. (meme pattern que MKP :
-        # self.CONTEXT_DIM dans GNNSdEditScriptableBatched).
+        # variable") -- must be a self attribute (same pattern as MKP:
+        # self.CONTEXT_DIM in GNNSdEditScriptableBatched).
         self.CONTEXT_DIM = CONTEXT_DIM
 
         self.embed = nn.Sequential(
@@ -128,9 +128,9 @@ class CCPOGNNScriptableBatched(nn.Module):
         h_v = self.proj(h2)  # (B*V, 2h)
 
         h_v_4d = h_v.view(B, n_eligible, n_free, dim_last)
-        h_asset_mean = h_v_4d.mean(1)   # (B, n_free, 2h) -- pool sur les scenarios, par actif
-        h_scen_mean = h_v_4d.mean(2)    # (B, n_eligible, 2h) -- pool sur les actifs, par scenario
-        g_pool = h_asset_mean.mean(1)   # (B, 2h) -- moyenne globale (meme valeur, cf. docstring MKP)
+        h_asset_mean = h_v_4d.mean(1)   # (B, n_free, 2h) -- pool over the scenarios, per asset
+        h_scen_mean = h_v_4d.mean(2)    # (B, n_eligible, 2h) -- pool over the assets, per scenario
+        g_pool = h_asset_mean.mean(1)   # (B, 2h) -- global mean (same value, see the MKP docstring)
 
         if self.use_max_pool:
             h_asset_max, _ = h_v_4d.max(1)
@@ -159,10 +159,10 @@ class CCPOGNNScriptableBatched(nn.Module):
 
 def make_batched_edges(edge_index: torch.Tensor, v_per_graph: int, B: int,
                        edge_weight: torch.Tensor | None = None):
-    """Duplique une topologie (2,E) B fois avec offset b*v_per_graph -- bloc-
-    diagonal, aucune arête inter-graphe (cf. make_batched_edges, MKP).
-    Retourne aussi edge_weight : 1 partout si edge_weight=None (modèles d'origine),
-    sinon les poids (E,) d'UN graphe dupliqués B fois."""
+    """Duplicates a (2,E) topology B times with offset b*v_per_graph -- block
+    diagonal, no inter-graph edge (see make_batched_edges, MKP).
+    Also returns edge_weight: 1 everywhere if edge_weight=None (original models),
+    otherwise the (E,) weights of ONE graph duplicated B times."""
     e = edge_index.size(1)
     offsets = (torch.arange(B, device=edge_index.device) * v_per_graph).view(B, 1, 1)
     ei_rep = edge_index.unsqueeze(0).expand(B, 2, e) + offsets
@@ -175,8 +175,8 @@ def make_batched_edges(edge_index: torch.Tensor, v_per_graph: int, B: int,
 
 
 def scriptable_from_args(args: dict) -> "CCPOGNNScriptableBatched":
-    """Construit le module scriptable correspondant à ckpt["args"] (train_ccpo_gnn.py).
-    Anciens checkpoints (sans feat_version/edge_mode/...) -> configuration d'origine."""
+    """Builds the scriptable module matching ckpt["args"] (train_ccpo_gnn.py).
+    Old checkpoints (without feat_version/edge_mode/...) -> original configuration."""
     from ccpo_graph import EDGE_MODES, node_dim_for
     fv = int(args.get("feat_version", 1))
     em = args.get("edge_mode") or ("sigma" if args.get("edge_weight_sigma", False) else "none")

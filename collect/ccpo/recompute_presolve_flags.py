@@ -1,16 +1,16 @@
 """
-recompute_presolve_flags.py — copie d'un jeu de données CCPO avec les drapeaux d'infaisabilité de scénario recalculés
-par le presolve EXACT certifié.
+recompute_presolve_flags.py — copy of a CCPO dataset with the scenario infeasibility flags recomputed
+by the certified EXACT presolve.
 
-Les drapeaux de collect_campaign_v2 viennent de l'ancien presolve (presolve_min_variance_box), qui écarte à tort des
-scénarios satisfaisables. On écrit un NOUVEAU dossier (jamais d'écrasement) :
-  - instances_n*_N*.txt : chaque ligne identique AU CARACTÈRE PRÈS sauf les N jetons de drapeaux, recalculés par le
-    code C++ de production (ccpo_presolve_exact::box_min_certified via solver_bab/ccpo/presolve_exact.so, règle
-    lower > B·(1+1e-9), identique à presolve_infeasible_scenarios) ;
-  - nodes_n*_N*_feasible.txt : copiés tels quels (nœuds curatés ; restent faisables, vérifié par verify_presolve_flags.py) ;
-  - flag_stats.jsonl : par fichier, drapeaux anciens / nouveaux / faux positifs / instances touchées.
-Le champ `opt` des instances est conservé tel quel (optimum du modèle legacy ; non utilisé par l'entraînement).
-Les pools complets nodes_n*_N*.txt (1,2 Go) ne sont pas copiés (inutiles à l'entraînement, qui lit *_feasible).
+The flags of collect_campaign_v2 come from the old presolve (presolve_min_variance_box), which wrongly discards
+satisfiable scenarios. We write a NEW folder (never overwriting):
+  - instances_n*_N*.txt: each line identical TO THE CHARACTER except the N flag tokens, recomputed by the
+    production C++ code (ccpo_presolve_exact::box_min_certified via solver_bab/ccpo/presolve_exact.so, rule
+    lower > B·(1+1e-9), identical to presolve_infeasible_scenarios);
+  - nodes_n*_N*_feasible.txt: copied as is (curated nodes; they remain feasible, checked by verify_presolve_flags.py);
+  - flag_stats.jsonl: per file, old / new flags / false positives / instances affected.
+The `opt` field of the instances is kept as is (optimum of the legacy model; not used by training).
+The full pools nodes_n*_N*.txt (1.2 GB) are not copied (useless for training, which reads *_feasible).
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _cpp():
 
 
 def process_line(line: str):
-    """-> (nouvelle ligne, n_old, n_new, n_fp, n_new_not_old, instance_id)."""
+    """-> (new line, n_old, n_new, n_fp, n_new_not_old, instance_id)."""
     body = line.rstrip("\n")
     t = body.split(",")
     iid, n, N = int(t[0]), int(t[1]), int(t[2])
@@ -65,7 +65,7 @@ def process_line(line: str):
         new[j] = out[0] > B * (1.0 + REL_TOL)
     assert p == len(t), (iid, p, len(t))
     t2 = t[:f0] + [str(int(x)) for x in new] + t[f0 + N:]
-    # contrôle de format : avec les anciens drapeaux, la reconstruction redonne la ligne d'origine
+    # format check: with the old flags, the reconstruction gives back the original line
     assert ",".join(t[:f0] + [str(int(x)) for x in old] + t[f0 + N:]) == body, iid
     return (",".join(t2) + ("\n" if line.endswith("\n") else ""), int(old.sum()), int(new.sum()),
             int((old & ~new).sum()), int((new & ~old).sum()), iid)
@@ -78,7 +78,7 @@ def main():
     ap.add_argument("--procs", type=int, default=32)
     a = ap.parse_args()
     src, dst = Path(a.src), Path(a.dst)
-    dst.mkdir(parents=True, exist_ok=False)  # refus si le dossier existe : aucun écrasement possible
+    dst.mkdir(parents=True, exist_ok=False)  # refuse if the folder exists: no overwriting possible
     with Pool(a.procs) as pool, open(dst / "flag_stats.jsonl", "w") as fs:
         for f in sorted(src.glob("instances_n*_N*.txt")):
             tot = dict(file=f.name, n_inst=0, old=0, new=0, fp=0, new_not_old=0, touched=0, touched_ids=[])

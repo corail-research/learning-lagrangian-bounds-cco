@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """
-aggregate.py — CCPO, comparaison t* (GNN un-coup vs sous-gradient à la racine) : joint les CSV par instance des deux phases
-(run_gnn.sh -> results_gnn/, run_subgrad_nodepack.sh -> results_subgrad/) et produit, au format de la figure MKP
-(test_paper/mkp/gnn_vs_subgrad/fig_tstar_sld.tex) :
-  - results.csv (toutes les instances, à côté du dossier subgrad) et latex_data/time_vs_tstar_ccpo.csv (médianes par (n, N)) ;
-  - fig_tstar_ccpo.tex (environnement figure pgfplots, données intégrées, à \\input dans l'article).
+aggregate.py — CCPO, t* comparison (one-shot GNN vs subgradient at the root): joins the per-instance CSVs of the two phases
+(run_gnn.sh -> results_gnn/, run_subgrad_nodepack.sh -> results_subgrad/) and produces, in the format of the MKP figure
+(test_paper/mkp/gnn_vs_subgrad/fig_tstar_sld.tex):
+  - results.csv (all instances, next to the subgrad folder) and latex_data/time_vs_tstar_ccpo.csv (medians per (n, N));
+  - fig_tstar_ccpo.tex (pgfplots figure environment, embedded data, to \\input in the paper).
 
-Temps d'un appel GNN = graphe + forward (phase 1, GPU ou CPU selon DEVICE) + évaluation de L(λ_GNN) mesurée en phase 2 sur le MÊME
-CPU que le sous-gradient (gnn_eval_cpu_s) : l'évaluation domine ce coût, et ce choix évite de comparer deux processeurs différents.
-Le temps total mesuré en phase 1 (gnn_time_s, évaluation sur le CPU du nœud GPU) est conservé dans results.csv.
+Time of one GNN call = graph + forward (phase 1, GPU or CPU depending on DEVICE) + evaluation of L(λ_GNN) measured in phase 2 on the SAME
+CPU as the subgradient (gnn_eval_cpu_s): the evaluation dominates this cost, and this choice avoids comparing two different processors.
+The total time measured in phase 1 (gnn_time_s, evaluation on the CPU of the GPU node) is kept in results.csv.
 
-Pour les censurés, last_impr_iter (dernière amélioration stricte de la meilleure borne) et gap_to_gnn_pct (écart restant à la
-borne GNN) disent si le sous-gradient stagnait ou progressait encore à la coupure ; ils sont listés à part.
+For the censored runs, last_impr_iter (last strict improvement of the best bound) and gap_to_gnn_pct (remaining gap to the
+GNN bound) tell whether the subgradient was stagnating or still progressing at the cutoff; they are listed separately.
 
-Médianes avec censure à droite (t* non atteint en T_max itérations ou TIME_LIM secondes) : un censuré compte comme +inf ;
-si la médiane tombe sur un censuré, elle est rapportée comme MINORANT (valeur = itérations / temps effectivement exécutés,
-colonne *_lb = 1, marqueur creux dans la figure). Aucune dépendance hors stdlib.
+Medians with right censoring (t* not reached within T_max iterations or TIME_LIM seconds): a censored run counts as +inf;
+if the median falls on a censored run, it is reported as a LOWER BOUND (value = iterations / time actually run,
+column *_lb = 1, hollow marker in the figure). No dependency outside the stdlib.
 
-Usage : python3 aggregate.py $SCRATCH/test_paper_ccpo_tstar/results_gnn $SCRATCH/test_paper_ccpo_tstar/results_subgrad [--fig fig_tstar_ccpo.tex]
+Usage: python3 aggregate.py $SCRATCH/test_paper_ccpo_tstar/results_gnn $SCRATCH/test_paper_ccpo_tstar/results_subgrad [--fig fig_tstar_ccpo.tex]
 """
 import argparse
 import csv
@@ -68,7 +68,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(a.subgrad_dir)), "results
 
 
 def median_censored(vals):
-    """vals : liste de (valeur, censuré) -> (médiane, minorant 0/1)."""
+    """vals: list of (value, censored) -> (median, lower bound 0/1)."""
     s = sorted(vals, key=lambda x: (x[1], x[0]))
     k = len(s)
     lo, hi = s[(k - 1) // 2], s[k // 2]
@@ -109,7 +109,7 @@ for g in agg:
           f"{g['n_resolved']:>2}/{g['n_total']:<3} {('≥' if g['subgrad_time_lb'] else '') + format(g['subgrad_time_median_s'], '.3g'):>10} "
           f"{g['gnn_time_median_s']:>9.3g} {g['gnn_forward_median_s']:>8.3g} {g['gnn_eval_median_s']:>8.3g} {g['speedup']:>8.1f}")
 
-# ---- figure (même mise en forme que fig_tstar_sld.tex côté MKP) ----
+# ---- figure (same layout as fig_tstar_sld.tex on the MKP side) ----
 ns = sorted({g["n"] for g in agg})
 Ns = sorted({g["N"] for g in agg})
 cols = {100: "6DA7EC", 500: "2A78D6", 1000: "104281"}

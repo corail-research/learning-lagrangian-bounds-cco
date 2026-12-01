@@ -1,22 +1,22 @@
 /*
- * main_collect_gecode_base.cpp — CLI de collecte GNN avec pruning CP pur.
+ * main_collect_gecode_base.cpp — CLI for GNN data collection with pure CP pruning.
  *
- * Usage :
+ * Usage:
  *   bab_mkp_gecode_base_collect <dataset.txt> [OPTIONS]
  *
- * Options (positionnelles) :
- *   epsilon         (défaut 0.1)
- *   time_limit_s    (défaut -1, illimité)
- *   outdir          (défaut ".")
- *   max_depth       (défaut 10)
+ * Options (positional):
+ *   epsilon         (default 0.1)
+ *   time_limit_s    (default -1, unlimited)
+ *   outdir          (default ".")
+ *   max_depth       (default 10)
  *
- * Format de sortie :
- *   <outdir>_base/instances_n{n}.txt  — une ligne par instance résolue à optimalité
- *   <outdir>_base/nodes_n{n}.txt      — Format C : inst_id, depth, curr_cost,
- *                                        x_mask[n], z_mask[N]  (3+n+N champs)
+ * Output format:
+ *   <outdir>_base/instances_n{n}.txt  — one line per instance solved to optimality
+ *   <outdir>_base/nodes_n{n}.txt      — Format C: inst_id, depth, curr_cost,
+ *                                        x_mask[n], z_mask[N]  (3+n+N fields)
  *
- * Seules les instances résolues à optimalité sont écrites.
- * Le start_id est déduit automatiquement des lignes déjà présentes.
+ * Only the instances solved to optimality are written.
+ * The start_id is derived automatically from the lines already present.
  */
 
 #include "collect_gecode_base.hpp"
@@ -31,7 +31,7 @@
 #include <vector>
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Chargement d'une instance (réplication rep) depuis un fichier Song/Pisinger
+// Loading of an instance (replication rep) from a Song/Pisinger file
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct MKPInst {

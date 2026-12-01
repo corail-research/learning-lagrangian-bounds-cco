@@ -1,51 +1,51 @@
 #pragma once
 /*
- * ccpo_sld.hpp — Borne lagrangienne SLD pour CCPO (décomposition par scénario).
+ * ccpo_sld.hpp — SLD Lagrangian bound for CCPO (scenario decomposition).
  *
- * Fidèle au patron MKP (solver_generic/sld_base.hpp, sld_solver.cpp,
- * mkp_problem_bnb.hpp) : mêmes rôles pour θ_j/ζ_j/δ_j, même master (sac-à-dos
- * min-coût sur z), même boucle de sous-gradient. Le point de rupture face à
- * MKP, discuté et tranché avant ce fichier :
+ * Faithful to the MKP pattern (solver_generic/sld_base.hpp, sld_solver.cpp,
+ * mkp_problem_bnb.hpp): same roles for θ_j/ζ_j/δ_j, same master (min-cost
+ * knapsack over z), same subgradient loop. The breaking point with
+ * MKP:
  *
- *   - MKP : ζ_i est un sac-à-dos 0/1 LINÉAIRE -> B&B avec borne LP par
- *     dimension (Dantzig), rapide.
- *   - CCPO : ζ_j = max_{q∈D} cost'q  s.c.  q'Σ_j q ≤ B  -- QUADRATIQUE.
+ *   - MKP: ζ_i is a LINEAR 0/1 knapsack -> B&B with an LP bound per
+ *     dimension (Dantzig), fast.
+ *   - CCPO: ζ_j = max_{q∈D} cost'q  s.t.  q'Σ_j q ≤ B  -- QUADRATIC.
  *
- * ζ_j DOIT être résolu EXACTEMENT sur le même ensemble entier D que θ_j (pas
- * de relaxation continue retournée telle quelle) : sinon rien ne garantit
- * ζ_j(λ) ≤ θ_j(λ), l'inégalité δ_j=θ_j-ζ_j≥0 casse, et la reformulation en
- * sac-à-dos min-coût (qui suppose des coûts δ_j≥0) n'est plus valide -- la
- * borne L(λ) perdrait sa garantie L(λ)≥v*. Décision actée en conversation :
- * ζ_j exact, SANS budget de temps/nœuds interne, quoi qu'il en coûte.
+ * ζ_j MUST be solved EXACTLY over the same integer set D as θ_j (no
+ * continuous relaxation returned as is): otherwise nothing guarantees
+ * ζ_j(λ) ≤ θ_j(λ), the inequality δ_j=θ_j-ζ_j≥0 breaks, and the reformulation as a
+ * min-cost knapsack (which assumes costs δ_j≥0) is no longer valid -- the
+ * bound L(λ) would lose its guarantee L(λ)≥v*. Hence:
+ * ζ_j exact, WITHOUT an internal time/node budget, whatever the cost.
  *
- * La relaxation continue (ellipsoïde décalé, KKT) sert UNIQUEMENT de borne
- * d'élagage À L'INTÉRIEUR du B&B qui résout ζ_j exactement -- jamais comme
- * valeur retournée -- exactement le rôle de la borne LP dans MKPProblemBnB.
+ * The continuous relaxation (shifted ellipsoid, KKT) is used ONLY as a pruning
+ * bound INSIDE the B&B that solves ζ_j exactly -- never as the
+ * returned value -- exactly the role of the LP bound in MKPProblemBnB.
  *
- * CORRECTIF -- terme croisé fixé×libre manquant : à un nœud
- * résiduel (≥1 actif déjà fixé ACTIF par l'arbre englobant), la vraie
- * contrainte est q_free'Sigma_j q_free + 2·r_j'q_free ≤ B_res, où r_j[a] =
- * Σ_{i fixé actif} v_i·Sigma_j[i][free_vars[a]] (terme LINÉAIRE, signe
- * quelconque). L'ancienne version de more()/zeta_solve ne retirait de B que
- * la partie fixé-fixé (constante) et omettait ENTIÈREMENT r_j -- une borne
- * potentiellement INVALIDE (trop optimiste si r_j'q_free>0 pour le q optimal)
- * dès qu'au moins une variable est fixée active. zeta_solve reçoit maintenant
- * r_init (= r_j) et l'utilise À LA FOIS dans la borne d'élagage (déjà câblée
- * pour un terme linéaire générique) ET dans la vérification EXACTE à la
- * feuille (qui ne l'utilisait pas du tout auparavant) -- cf. zeta_solve.
+ * FIX -- missing fixed×free cross term: at a
+ * residual node (≥1 asset already fixed ACTIVE by the enclosing tree), the true
+ * constraint is q_free'Sigma_j q_free + 2·r_j'q_free ≤ B_res, where r_j[a] =
+ * Σ_{i fixed active} v_i·Sigma_j[i][free_vars[a]] (LINEAR term, of any
+ * sign). The old version of more()/zeta_solve only removed from B
+ * the fixed-fixed part (constant) and ENTIRELY omitted r_j -- a potentially
+ * INVALID bound (too optimistic if r_j'q_free>0 for the optimal q)
+ * as soon as at least one variable is fixed active. zeta_solve now receives
+ * r_init (= r_j) and uses it BOTH in the pruning bound (already wired
+ * for a generic linear term) AND in the EXACT check at the
+ * leaf (which did not use it at all before) -- see zeta_solve.
  *
- * Choix de conception (pas celui envisagé en conversation) : la borne
- * d'élagage utilise directement la sous-matrice DENSE de Sigma_int (celle que
- * REF vérifie), factorisée par Cholesky à la volée -- PAS une reconstruction
- * séparée via (beta_j, sigma_f_j). Différence cruciale : Sigma_int est arrondi
- * ENTRÉE PAR ENTRÉE à la génération (§3 de la spec), donc légèrement différent
- * d'une factorisation rang-1 idéalisée reconstruite a posteriori (écart
- * mesuré : λ2/λ1 < 5%, cf. tests de generators/ccpo). Utiliser Sigma_int dense
- * directement pour LA BORNE garantit qu'elle reste valide PAR RAPPORT À CE
- * QUE REF VÉRIFIE RÉELLEMENT -- pas de risque d'élaguer à tort une branche
- * qui serait vraiment faisable. À n≤30, une factorisation Cholesky par nœud
- * (O(n³) ≤ 27000 flops) est négligeable ; pas besoin de Sherman-Morrison ni
- * d'étendre scenarios.txt avec beta_int/sigma_f_int.
+ * Design choice: the pruning
+ * bound directly uses the DENSE submatrix of Sigma_int (the one that
+ * REF checks), factorized by Cholesky on the fly -- NOT a separate
+ * reconstruction through (beta_j, sigma_f_j). Crucial difference: Sigma_int is rounded
+ * ENTRY BY ENTRY at generation (see generators/ccpo/discretize.py), hence slightly different
+ * from an idealized rank-1 factorization rebuilt a posteriori (measured
+ * gap: λ2/λ1 < 5%, see the tests of generators/ccpo). Using the dense Sigma_int
+ * directly for THE BOUND guarantees that it stays valid WITH RESPECT TO WHAT
+ * REF ACTUALLY CHECKS -- no risk of wrongly pruning a branch
+ * that would truly be feasible. At n≤30, one Cholesky factorization per node
+ * (O(n³) ≤ 27000 flops) is negligible; no need for Sherman-Morrison nor
+ * to extend scenarios.txt with beta_int/sigma_f_int.
  */
 
 #include "ccpo_presolve_exact.hpp"
@@ -62,32 +62,32 @@
 #include <omp.h>
 #include <vector>
 
-using SigmaTriplet3 = std::array<int, 3>;  // (i, k, val), i<=k -- même type que gecode_bab_ccpo.hpp
+using SigmaTriplet3 = std::array<int, 3>;  // (i, k, val), i<=k -- same type as in gecode_bab_ccpo.hpp
 
 // ═════════════════════════════════════════════════════════════════════════
-// theta_solve — max_{q∈D} cost'q, SANS contrainte de risque (exact, entier)
+// theta_solve — max_{q∈D} cost'q, WITHOUT risk constraint (exact, integer)
 // ═════════════════════════════════════════════════════════════════════════
 //
 // D = { q∈Z^n : Σq_i=Q, |supp(q)|≤k, q_i∈{0}∪{L,...,U} }.
 //
-// Argument d'échange : à taille de support s fixée,
-// l'allocation optimale est du "water-filling" -- L à chacun, puis le budget
-// restant (Q-sL) va en priorité au coût le plus élevé du support jusqu'à U,
-// puis au suivant. Le meilleur support de taille s est le top-s par coût
-// (échanger un membre du support contre un item hors-support de coût
-// supérieur ne peut qu'améliorer). On essaie toutes les tailles s valides.
+// Exchange argument: for a fixed support size s,
+// the optimal allocation is "water-filling" -- L to each, then the
+// remaining budget (Q-sL) goes first to the highest cost of the support up to U,
+// then to the next one. The best support of size s is the top-s by cost
+// (exchanging a member of the support for an item outside the support with a higher
+// cost can only improve). All valid sizes s are tried.
 
 struct ThetaResult {
     double value;
-    std::vector<int> q;  // (n,), solution entière atteignant `value`
-    // false ssi AUCUNE taille de support n'est structurellement réalisable
-    // (peut arriver sur un sous-problème RÉSIDUEL : k_res ne diminue que sur
-    // les fixations ACTIVES, pas sur les exclusions, donc n_free peut devenir
-    // < min(k_res, Q_res/L) -- bug latent trouvé sous gdb :
-    // max_support = min(k,Q/L) sans plafond par `n` provoquait un accès hors
-    // bornes de `order[idx]` quand s > n. Corrigé en plafonnant par `n`, ET
-    // en signalant explicitement l'infaisabilité plutôt que de continuer
-    // silencieusement avec best.value=-infini.
+    std::vector<int> q;  // (n,), integer solution reaching `value`
+    // false iff NO support size is structurally feasible
+    // (can happen on a RESIDUAL subproblem: k_res only decreases with
+    // ACTIVE fixings, not with exclusions, so n_free can become
+    // < min(k_res, Q_res/L) -- latent bug found under gdb:
+    // max_support = min(k,Q/L) without a cap by `n` caused an out-of-bounds
+    // access to `order[idx]` when s > n. Fixed by capping by `n`, AND
+    // by explicitly signaling infeasibility rather than continuing
+    // silently with best.value=-infinity.
     bool feasible = true;
 };
 
@@ -100,13 +100,13 @@ inline ThetaResult theta_solve(
               [&](int a, int b) { return cost[a] > cost[b]; });
 
     const int min_support = std::max(1, (Q + U - 1) / U);  // ceil(Q/U)
-    const int max_support = std::min({k, Q / L, n});        // plafonné par n (cf. ci-dessus)
+    const int max_support = std::min({k, Q / L, n});        // capped by n (see above)
 
     ThetaResult best{-std::numeric_limits<double>::infinity(), std::vector<int>(n, 0), false};
 
     for (int s = min_support; s <= max_support; ++s) {
-        const int R = Q - s * L;  // budget au-delà du plancher L, à distribuer
-        if (R < 0 || R > s * (U - L)) continue;  // taille s infaisable pour Q
+        const int R = Q - s * L;  // budget beyond the floor L, to distribute
+        if (R < 0 || R > s * (U - L)) continue;  // size s infeasible for Q
 
         std::vector<int> q(n, 0);
         double value = 0.0;
@@ -118,8 +118,8 @@ inline ThetaResult theta_solve(
             remaining -= extra;
             value += cost[i] * q[i];
         }
-        // remaining doit être exactement 0 ici (R <= s*(U-L) garanti ci-dessus,
-        // et on distribue toujours au maximum avant de passer au suivant).
+        // remaining must be exactly 0 here (R <= s*(U-L) guaranteed above,
+        // and we always distribute the maximum before moving to the next one).
         if (!best.feasible || value > best.value) {
             best.value = value;
             best.q = std::move(q);
@@ -130,12 +130,12 @@ inline ThetaResult theta_solve(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// Cholesky dense (M symétrique définie positive, garanti par construction :
-// diag(psi)>0 domine, plus un terme rang-1 PSD ajouté par-dessus).
+// Dense Cholesky (M symmetric positive definite, guaranteed by construction:
+// diag(psi)>0 dominates, plus a PSD rank-1 term added on top).
 // ═════════════════════════════════════════════════════════════════════════
 
-// Décompose M = LL', retourne L (triangulaire inférieure). Lève si M n'est
-// pas définie positive (ne devrait jamais arriver ici -- cf. ci-dessus).
+// Decomposes M = LL', returns L (lower triangular). Throws if M is
+// not positive definite (should never happen here -- see above).
 inline std::vector<std::vector<double>> cholesky(const std::vector<std::vector<double>>& M) {
     const int m = static_cast<int>(M.size());
     std::vector<std::vector<double>> Lmat(m, std::vector<double>(m, 0.0));
@@ -144,7 +144,7 @@ inline std::vector<std::vector<double>> cholesky(const std::vector<std::vector<d
             double s = M[i][j];
             for (int t = 0; t < j; ++t) s -= Lmat[i][t] * Lmat[j][t];
             if (i == j) {
-                if (s <= 0.0) s = 1e-12;  // garde-fou numérique (PD attendu par construction)
+                if (s <= 0.0) s = 1e-12;  // numerical safeguard (PD expected by construction)
                 Lmat[i][j] = std::sqrt(s);
             } else {
                 Lmat[i][j] = s / Lmat[j][j];
@@ -154,7 +154,7 @@ inline std::vector<std::vector<double>> cholesky(const std::vector<std::vector<d
     return Lmat;
 }
 
-// Résout M x = b via la factorisation de Cholesky L (descente puis remontée).
+// Solves M x = b through the Cholesky factorization L (forward then backward substitution).
 inline std::vector<double> cholesky_solve(const std::vector<std::vector<double>>& Lmat,
                                            const std::vector<double>& b) {
     const int m = static_cast<int>(b.size());
@@ -173,34 +173,34 @@ inline std::vector<double> cholesky_solve(const std::vector<std::vector<double>>
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// solve_quadratic_relaxation_bound — borne d'ÉLAGAGE (majorant), pas ζ_j
+// solve_quadratic_relaxation_bound — PRUNING bound (upper bound), not ζ_j
 // ═════════════════════════════════════════════════════════════════════════
 //
-//   max_{q∈R^m} cost'q   s.c.   1'q = R,   q'Mq + 2 r'q ≤ Bres
+//   max_{q∈R^m} cost'q   s.t.   1'q = R,   q'Mq + 2 r'q ≤ Bres
 //
-// M dense symétrique définie positive (sous-matrice de Sigma_int_j restreinte
-// aux indices encore libres à ce nœud -- cf. docstring du fichier : PAS de
-// reconstruction rang-1, la sous-matrice dense exacte). Résolu par KKT :
-// stationnarité donne q(mu,rho) = [M^{-1}cost - mu M^{-1}1]/(2rho) - M^{-1}r,
-// puis mu(rho) déduit de la contrainte de somme ; rho* en FORME CLOSE (ex-bissection)
-// pour saturer la contrainte quadratique (toujours active ici : sans bornes
-// de boîte, le problème est non borné si elle ne l'était pas).
+// M dense symmetric positive definite (submatrix of Sigma_int_j restricted
+// to the indices still free at this node -- see the file docstring: NO
+// rank-1 reconstruction, the exact dense submatrix). Solved through KKT:
+// stationarity gives q(mu,rho) = [M^{-1}cost - mu M^{-1}1]/(2rho) - M^{-1}r,
+// then mu(rho) derived from the sum constraint; rho* in CLOSED FORM (formerly bisection)
+// to saturate the quadratic constraint (always active here: without box
+// bounds, the problem would be unbounded if it were not).
 
 inline double solve_quadratic_relaxation_bound(
     const std::vector<std::vector<double>>& M,
     const std::vector<double>& cost,
     const std::vector<double>& r,
     double R, double Bres,
-    std::vector<double>* q_out = nullptr,   // si non nul : solution q* de la relaxation (diag. branchement)
-    bool* relax_infeasible_out = nullptr)   // si non nul : true ssi min{q'Mq+2r'q : 1'q=R} > Bres (+marge) -> sous-arbre
-                                            // PROUVÉ infaisable (relaxation ⊇ ensemble faisable) ; retourne alors -inf
+    std::vector<double>* q_out = nullptr,   // if non-null: solution q* of the relaxation (branching diagnostic)
+    bool* relax_infeasible_out = nullptr)   // if non-null: true iff min{q'Mq+2r'q : 1'q=R} > Bres (+margin) -> subtree
+                                            // PROVEN infeasible (relaxation ⊇ feasible set); then returns -inf
 {
     const int m = static_cast<int>(cost.size());
-    if (m == 0) { if (q_out) q_out->clear(); return 0.0; }  // rien de libre : pas de contribution résiduelle
+    if (m == 0) { if (q_out) q_out->clear(); return 0.0; }  // nothing free: no residual contribution
 
-    // PD vérifiée STRICTEMENT. cholesky() remplace un pivot <= 0 par 1e-12 (garde-fou
-    // silencieux) -> minimum / borne faux si M n'est pas numériquement définie positive. Dans ce cas : aucune preuve
-    // d'infaisabilité, borne +inf (aucun élagage) -- prudent. Sans effet (bit à bit) quand M est PD.
+    // PD checked STRICTLY. cholesky() replaces a pivot <= 0 by 1e-12 (silent
+    // safeguard) -> wrong minimum / bound if M is not numerically positive definite. In that case: no proof
+    // of infeasibility, bound +inf (no pruning) -- safe. No effect (bit for bit) when M is PD.
     {
         std::vector<std::vector<double>> Lchk;
         if (!ccpo_presolve_exact::chol_strict(M, Lchk)) {
@@ -219,9 +219,9 @@ inline double solve_quadratic_relaxation_bound(
     double sum_e = std::inner_product(e.begin(), e.end(), ones.begin(), 0.0);
     double sum_b = std::inner_product(b.begin(), b.end(), ones.begin(), 0.0);
 
-    // Infaisabilité de la relaxation continue : minimum EXACT (forme close, problème convexe sur le sous-espace
-    // affine 1'q=R) de q'Mq+2r'q : q_min = nu*M^-1 1 - M^-1 r, nu=(R+sum_b)/sum_e. Si ce minimum dépasse Bres
-    // (marge >= 1e-6, la tolérance du test de feuille, + marge relative numérique), aucun q entier ne convient.
+    // Infeasibility of the continuous relaxation: EXACT minimum (closed form, convex problem on the affine
+    // subspace 1'q=R) of q'Mq+2r'q: q_min = nu*M^-1 1 - M^-1 r, nu=(R+sum_b)/sum_e. If this minimum exceeds Bres
+    // (margin >= 1e-6, the tolerance of the leaf test, + a relative numerical margin), no integer q fits.
     if (relax_infeasible_out) {
         const double nu = (R + sum_b) / sum_e;
         std::vector<double> qm(m);
@@ -241,13 +241,13 @@ inline double solve_quadratic_relaxation_bound(
         }
     }
 
-    // FORME CLOSE exacte (remplace la bissection sur rho). Avec q_min = nu*M^-1 1 - M^-1 r
-    // (minimum du risque sur 1'q=R) et d = M^-1 cost - (sum_a/sum_e) M^-1 1 (1'd = 0), la stationnarité donne
-    // q(rho) = q_min + t d (t = 1/(2 rho)) ; comme M q_min + r = nu 1 et 1'd = 0 :
-    //   risque(q_min + t d) = rmin + t^2 g,  cost'(q_min + t d) = cost'q_min + t g,  g = d'Md = cost'd >= 0.
-    // Max de cost'q sous risque <= Bres :  cost'q_min + sqrt(g * (Bres - rmin)).  Exact pour tout g >= 0 (g = 0 :
-    // coût constant sur l'hyperplan, ex. une seule variable libre -- cas où la bissection, ou son encadrement, dérivait).
-    // Relaxation vide (Bres < rmin) : ensemble faisable vide, toute valeur est un majorant ; on garde cost'q_min (prudent).
+    // Exact CLOSED FORM (replaces the bisection on rho). With q_min = nu*M^-1 1 - M^-1 r
+    // (minimum of the risk on 1'q=R) and d = M^-1 cost - (sum_a/sum_e) M^-1 1 (1'd = 0), stationarity gives
+    // q(rho) = q_min + t d (t = 1/(2 rho)); since M q_min + r = nu 1 and 1'd = 0:
+    //   risk(q_min + t d) = rmin + t^2 g,  cost'(q_min + t d) = cost'q_min + t g,  g = d'Md = cost'd >= 0.
+    // Max of cost'q under risk <= Bres:  cost'q_min + sqrt(g * (Bres - rmin)).  Exact for all g >= 0 (g = 0:
+    // constant cost on the hyperplane, e.g. a single free variable -- a case where the bisection, or its bracketing, drifted).
+    // Empty relaxation (Bres < rmin): empty feasible set, any value is an upper bound; cost'q_min is kept (safe).
     const double nu_c = (R + sum_b) / sum_e, ratio = sum_a / sum_e;
     std::vector<double> qmin_c(m), d_c(m);
     for (int t = 0; t < m; ++t) { qmin_c[t] = nu_c * e[t] - b[t]; d_c[t] = a[t] - ratio * e[t]; }
@@ -259,8 +259,8 @@ inline double solve_quadratic_relaxation_bound(
     }
     const double g_c = std::max(0.0, std::inner_product(cost.begin(), cost.end(), d_c.begin(), 0.0));
     const double slack_c = std::max(0.0, Bres - rmin_c);
-    // q* (sert seulement au choix de branchement) : si g est au niveau du bruit d'arrondi (coût ~constant sur
-    // l'hyperplan), d n'est que du bruit et t* = sqrt(slack/g) l'amplifierait -> q* = q_min. La VALEUR renvoyée garde g tel quel.
+    // q* (only used for the branching choice): if g is at the level of the rounding noise (cost ~constant on
+    // the hyperplane), d is only noise and t* = sqrt(slack/g) would amplify it -> q* = q_min. The returned VALUE keeps g as is.
     const double g_scale = std::abs(std::inner_product(cost.begin(), cost.end(), a.begin(), 0.0));
     const double tstar = (g_c > 1e-12 * g_scale && g_c > 0.0) ? std::sqrt(slack_c / g_c) : 0.0;
     if (q_out) {
@@ -271,25 +271,25 @@ inline double solve_quadratic_relaxation_bound(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// zeta_solve — max_{q∈D} cost'q  s.c.  q'Σ_j q ≤ B   (EXACT, sans budget)
+// zeta_solve — max_{q∈D} cost'q  s.t.  q'Σ_j q ≤ B   (EXACT, no budget)
 // ═════════════════════════════════════════════════════════════════════════
 //
-// B&B sur l'ordre `order` (permutation de branchement, ex. branch_order de
-// CCPOSharedData) ; à chaque nœud, valeur essayée de U à L puis 0. Élagage
-// via solve_quadratic_relaxation_bound sur la sous-matrice DENSE (exacte,
-// pas de reconstruction rang-1) restreinte aux indices encore libres.
-// AUCUNE limite de temps/nœuds : tourne jusqu'à preuve d'optimalité, choix
-// assumé (cf. docstring du fichier).
+// B&B along the order `order` (branching permutation, e.g. branch_order of
+// CCPOSharedData); at each node, value tried from U down to L, then 0. Pruning
+// through solve_quadratic_relaxation_bound on the DENSE submatrix (exact,
+// no rank-1 reconstruction) restricted to the indices still free.
+// NO time/node limit: runs until optimality is proven, a deliberate
+// choice (see the file docstring).
 
 struct ZetaResult {
     double value;
     std::vector<int> q;
     bool feasible;
-    int64_t nodes_explored = 0;  // DEBUG : diagnostic de coût
-    // DIAGNOSTIC (warm_mode>=1) : valeur de l'incumbent glouton initial (NaN si aucun trouvé).
+    int64_t nodes_explored = 0;  // DEBUG: cost diagnostic
+    // DIAGNOSTIC (warm_mode>=1): value of the initial greedy incumbent (NaN if none found).
     double warm_value = std::numeric_limits<double>::quiet_NaN();
-    // true ssi la recherche a été INTERROMPUE par le budget de nœuds (zeta_solve_ex, node_limit>0) : value/q = meilleur
-    // incumbent trouvé (feasible=true) ou rien (feasible=false) ; ce n'est PAS un résultat exact.
+    // true iff the search was INTERRUPTED by the node budget (zeta_solve_ex, node_limit>0): value/q = best
+    // incumbent found (feasible=true) or nothing (feasible=false); this is NOT an exact result.
     bool aborted = false;
 };
 
@@ -298,34 +298,34 @@ namespace ccpo_zeta_detail {
 struct State {
     int n, Q, k, L, U;
     const std::vector<double>* cost;
-    const std::vector<std::vector<double>>* Sigma;  // dense n×n, symétrique
+    const std::vector<std::vector<double>>* Sigma;  // dense n×n, symmetric
     double B;
     const std::vector<int>* order;
-    // r_init[i] : correction linéaire EXTERNE -- interaction entre l'actif i
-    // (encore libre dans CE zeta_solve) et les actifs déjà fixés par l'arbre
-    // englobant (more(), gecode_bab_ccpo.hpp) :
-    //   q'Sigma_j q = C_ff (constante, déjà retirée de B avant l'appel)
-    //               + 2 r_init'q_free   (LINÉAIRE, ici)
+    // r_init[i]: EXTERNAL linear correction -- interaction between asset i
+    // (still free in THIS zeta_solve) and the assets already fixed by the enclosing
+    // tree (more(), gecode_bab_ccpo.hpp):
+    //   q'Sigma_j q = C_ff (constant, already removed from B before the call)
+    //               + 2 r_init'q_free   (LINEAR, here)
     //               + q_free'Sigma_free q_free
-    // Nul (vecteur de zéros) à la racine, où aucune variable n'est encore
-    // fixée à l'extérieur.
+    // Zero (vector of zeros) at the root, where no variable is fixed
+    // from outside yet.
     const std::vector<double>* r_init;
 
     std::vector<int> q;
     double best_value = -std::numeric_limits<double>::infinity();
     std::vector<int> best_q;
     bool found = false;
-    int64_t nodes_explored = 0;  // DEBUG : diagnostic de coût
-    // Majorant global ζ ≤ θ (θ = même problème SANS contrainte de risque) : dès que l'incumbent
-    // l'atteint, il est optimal -> arrêt. +inf = désactivé (warm_mode<2).
+    int64_t nodes_explored = 0;  // DEBUG: cost diagnostic
+    // Global upper bound ζ ≤ θ (θ = same problem WITHOUT risk constraint): as soon as the incumbent
+    // reaches it, it is optimal -> stop. +inf = disabled (warm_mode<2).
     double cap = std::numeric_limits<double>::infinity();
 };
 
-// Vérifie qu'il existe une façon de distribuer `remaining_q` parmi
-// `remaining_k` slots actifs au plus, choisis parmi `n_free` indices libres,
-// chacun dans {0}∪{L,...,U}. Condition nécessaire et suffisante : il existe
-// s ∈ [max(0,?), min(remaining_k,n_free)] avec s*L ≤ remaining_q ≤ s*U et
-// remaining_q ≤ (n_free choisis...) -- on cherche juste s'il existe s valide.
+// Checks that there is a way to distribute `remaining_q` among
+// at most `remaining_k` active slots, chosen among `n_free` free indices,
+// each in {0}∪{L,...,U}. Necessary and sufficient condition: there exists
+// s ∈ [max(0,?), min(remaining_k,n_free)] with s*L ≤ remaining_q ≤ s*U and
+// remaining_q ≤ (n_free chosen...) -- we only look for whether a valid s exists.
 inline bool feasible_to_complete(int remaining_q, int remaining_k, int n_free, int L, int U) {
     if (remaining_q == 0) return true;  // s=0 marche toujours
     int s_max = std::min(remaining_k, n_free);
@@ -338,14 +338,14 @@ inline void recurse(State& st, int pos, int remaining_q, int remaining_k,
                      double fixed_cost, double fixed_risk, double linear_contrib,
                      std::vector<double>& r)
 {
-    // fixed_risk       = q_S'Sigma_SS q_S       (pur interne à CE zeta_solve, inchangé)
-    // linear_contrib   = Σ_{i∈S} r_init[i]*q_i  (interaction q_S avec l'EXTÉRIEUR --
-    //                    utilise r_init CONSTANT, jamais le `r` accumulé ci-dessous,
-    //                    qui lui mélange r_init et la contribution interne S->F et
-    //                    ne doit servir QU'à la borne d'élagage, cf. docstring State).
+    // fixed_risk       = q_S'Sigma_SS q_S       (purely internal to THIS zeta_solve, unchanged)
+    // linear_contrib   = Σ_{i∈S} r_init[i]*q_i  (interaction of q_S with the OUTSIDE --
+    //                    uses the CONSTANT r_init, never the accumulated `r` below,
+    //                    which mixes r_init and the internal contribution S->F and
+    //                    must ONLY be used for the pruning bound, see the State docstring).
     st.nodes_explored++;
     const int n = st.n;
-    if (st.found && st.best_value >= st.cap - 1e-9) return;  // incumbent = θ : optimal, rien à prouver
+    if (st.found && st.best_value >= st.cap - 1e-9) return;  // incumbent = θ: optimal, nothing to prove
     if (pos == n) {
         if (remaining_q == 0 && fixed_risk + 2.0 * linear_contrib <= st.B + 1e-6
             && fixed_cost > st.best_value) {
@@ -359,11 +359,11 @@ inline void recurse(State& st, int pos, int remaining_q, int remaining_k,
     const int n_free = n - pos;
     if (!feasible_to_complete(remaining_q, remaining_k, n_free, st.L, st.U)) return;
 
-    // Borne d'élagage : sous-problème résiduel sur les indices libres. Budget
-    // restant = B moins le quadratique interne DÉJÀ engagé ET le linéaire
-    // externe DÉJÀ engagé par S (2*linear_contrib) -- r_free porte le champ
-    // linéaire restant (r_init + contribution interne de S) pour chaque
-    // indice encore libre, cf. solve_quadratic_relaxation_bound.
+    // Pruning bound: residual subproblem on the free indices. Remaining
+    // budget = B minus the internal quadratic part ALREADY committed AND the external
+    // linear part ALREADY committed by S (2*linear_contrib) -- r_free carries the
+    // remaining linear field (r_init + internal contribution of S) for each
+    // index still free, see solve_quadratic_relaxation_bound.
     std::vector<int> free_idx(st.order->begin() + pos, st.order->end());
     const int m = static_cast<int>(free_idx.size());
     std::vector<std::vector<double>> M(m, std::vector<double>(m));
@@ -381,7 +381,7 @@ inline void recurse(State& st, int pos, int remaining_q, int remaining_k,
 
     const int i = (*st.order)[pos];
 
-    // q[i] = v, v de U à L (valeur haute d'abord -- trouve vite un bon incumbent)
+    // q[i] = v, v from U down to L (high value first -- quickly finds a good incumbent)
     for (int v = st.U; v >= st.L; --v) {
         if (v > remaining_q || remaining_k <= 0) continue;
         double delta_risk = (*st.Sigma)[i][i] * v * v;
@@ -397,22 +397,22 @@ inline void recurse(State& st, int pos, int remaining_q, int remaining_k,
                 fixed_cost + (*st.cost)[i] * v, fixed_risk + delta_risk,
                 linear_contrib + (*st.r_init)[i] * v, new_r);
     }
-    // q[i] = 0 (exclu) -- ne contribue ni au risque interne ni au terme externe
+    // q[i] = 0 (excluded) -- contributes neither to the internal risk nor to the external term
     st.q[i] = 0;
     recurse(st, pos + 1, remaining_q, remaining_k, fixed_cost, fixed_risk,
             linear_contrib, r);
 }
 
-// ── Incumbent initial GLOUTON (warm_mode>=1) ─────────────────────────────────
-// Ne change JAMAIS la valeur retournée par zeta_solve : le B&B cherche ensuite strictement
-// mieux ; l'incumbent n'est accepté que s'il est RE-VÉRIFIÉ exactement (somme, cardinalité,
-// valeurs ∈ {0}∪[L,U], risque q'Σq+2r'q ≤ B+1e-6, même test que la feuille de recurse()).
-// Principe : pour chaque taille de support s, point de départ = water-filling top-s de θ
-// (optimal sans risque) ; phase "réparation" : tant que le risque dépasse B, appliquer le
-// transfert (i->j, d unités) au meilleur ratio réduction de risque / perte de coût ; phase
-// "amélioration" : transferts faisables qui augmentent le coût (meilleure amélioration).
-// Un transfert (i->j,d) préserve Σq=Q ; il couvre décalage d'une unité, échange de support,
-// ouverture (j inactif reçoit d>=L) et fermeture (i donne tout). Coût O(n²·U) par itération.
+// ── Initial GREEDY incumbent (warm_mode>=1) ──────────────────────────────────
+// NEVER changes the value returned by zeta_solve: the B&B then looks for strictly
+// better; the incumbent is only accepted if it is RE-CHECKED exactly (sum, cardinality,
+// values ∈ {0}∪[L,U], risk q'Σq+2r'q ≤ B+1e-6, same test as at the leaf of recurse()).
+// Principle: for each support size s, starting point = top-s water-filling of θ
+// (optimal without risk); "repair" phase: while the risk exceeds B, apply the
+// transfer (i->j, d units) with the best ratio risk reduction / cost loss; "improvement"
+// phase: feasible transfers that increase the cost (best improvement).
+// A transfer (i->j,d) preserves Σq=Q; it covers a one-unit shift, a support exchange,
+// opening (inactive j receives d>=L) and closing (i gives everything). Cost O(n²·U) per iteration.
 inline double risk_exact(int n, const std::vector<std::vector<double>>& S,
                          const std::vector<double>& r, const std::vector<int>& q) {
     double v = 0.0;
@@ -464,7 +464,7 @@ inline GreedyIncumbent greedy_incumbent(
         int active = s;
         double risk = risk_of();
 
-        // énumère les transferts valides (i->j, d) ; f(i,j,d,d_risk,d_cost,active') -> void
+        // enumerates the valid transfers (i->j, d); f(i,j,d,d_risk,d_cost,active') -> void
         auto for_moves = [&](auto&& f) {
             for (int i = 0; i < n; ++i) {
                 if (q[i] == 0) continue;
@@ -473,7 +473,7 @@ inline GreedyIncumbent greedy_incumbent(
                     for (int d = 1; d <= q[i]; ++d) {
                         const int qi2 = q[i] - d, qj2 = q[j] + d;
                         if (qi2 != 0 && qi2 < L) continue;
-                        if (qj2 > U || (qj2 < L)) continue;  // qj2>=1 ; doit être >=L
+                        if (qj2 > U || (qj2 < L)) continue;  // qj2>=1; must be >=L
                         const int act2 = active - (qi2 == 0 ? 1 : 0) + (q[j] == 0 ? 1 : 0);
                         if (act2 > k) continue;
                         const double dr = 2.0 * d * (g[j] - g[i] + r[j] - r[i])
@@ -486,10 +486,10 @@ inline GreedyIncumbent greedy_incumbent(
         auto apply = [&](int i, int j, int d, int act2) {
             q[i] -= d; q[j] += d; active = act2;
             for (int t = 0; t < n; ++t) g[t] += d * (S[t][j] - S[t][i]);
-            risk = risk_of();  // recalcul exact depuis g (O(n)), pas de dérive
+            risk = risk_of();  // exact recomputation from g (O(n)), no drift
         };
 
-        // phase réparation
+        // repair phase
         bool ok = (risk <= tolB);
         for (int it = 0; !ok && it < 100; ++it) {
             double best_score = 0.0; int bi = -1, bj = -1, bd = 0, ba = 0;
@@ -504,7 +504,7 @@ inline GreedyIncumbent greedy_incumbent(
             ok = (risk <= tolB);
         }
         if (!ok) continue;
-        // phase amélioration (coût strictement croissant -> terminaison ; plafond de sécurité)
+        // improvement phase (strictly increasing cost -> termination; safety cap)
         for (int it = 0; it < 200; ++it) {
             double best_gain = 1e-12; int bi = -1, bj = -1, bd = 0, ba = 0;
             for_moves([&](int i, int j, int d, double dr, double dc, int a2) {
@@ -515,7 +515,7 @@ inline GreedyIncumbent greedy_incumbent(
             if (bi < 0) break;
             apply(bi, bj, bd, ba);
         }
-        // vérification EXACTE indépendante (pas de confiance dans les mises à jour incrémentales)
+        // independent EXACT check (no trust in the incremental updates)
         int sum = 0, act = 0; bool valid = true;
         for (int i = 0; i < n; ++i) {
             sum += q[i];
@@ -538,7 +538,7 @@ inline ZetaResult zeta_solve(
     const std::vector<std::vector<double>>& Sigma,  // dense n×n
     double B,
     const std::vector<int>& order,
-    const std::vector<double>& r_init,  // (n,) -- correction linéaire externe, 0 à la racine
+    const std::vector<double>& r_init,  // (n,) -- external linear correction, 0 at the root
     int warm_mode = 0)  // 0 = comportement historique ; 1 = + incumbent glouton ; 2 = + plafond θ
 {
     ccpo_zeta_detail::State st;
@@ -561,42 +561,42 @@ inline ZetaResult zeta_solve(
         if (th.feasible) st.cap = th.value;
     }
 
-    std::vector<double> r = r_init;  // seed : le champ linéaire "vu" par un indice
-                                      // encore libre commence à r_init, puis accumule
-                                      // la contribution des fixations internes S->F.
+    std::vector<double> r = r_init;  // seed: the linear field "seen" by an index
+                                      // still free starts at r_init, then accumulates
+                                      // the contribution of the internal fixings S->F.
     ccpo_zeta_detail::recurse(st, 0, Q, k, 0.0, 0.0, 0.0, r);
 
     if (!st.found) return {0.0, std::vector<int>(n, 0), false, st.nodes_explored, warm_value};
     return {st.best_value, st.best_q, true, st.nodes_explored, warm_value};
 }
 
-// ── Configuration de zeta_solve pour toutes les évaluations de L(λ) ──
-// DÉFAUT DE PRODUCTION = (warm_mode 2, branching 1) : incumbent glouton + plafond ζ ≤ θ + branchement
-// DYNAMIQUE (tous EXACTS : ζ identique à l'ancien solveur, vérifié sur 64 nœuds x 7 stratégies, 0 écart ;
-// cf. notes/zeta_solve_etat_de_l_art.md). Utilisée par evaluate_ccpo_lagrangian(_omp) -> SLD, driver GNN batché,
-// bindings Python, ET par le mode FEAS_ONLY. N'AFFECTE PAS le mode REF (Gecode seul, pas de zeta_solve).
-// Retour à l'ancien comportement : CCPO_ZETA_WARM=0 CCPO_ZETA_BRANCH=0 (variables d'environnement, lues UNE FOIS
-// à la première utilisation -> lecture seule ensuite, thread-safe sous OpenMP), ou ccpo_zeta_set_config(0,0).
-//   warm_mode : 0 historique | 1 + incumbent glouton | 2 + incumbent glouton + plafond θ
-//   branching : 0 ordre `order` fourni, valeurs U..L,0 | 1 DYNAMIQUE (zeta_solve_ex : argmax q* du nœud,
-//               valeurs par proximité de q*)
-//   infeas_prune : 1 = zeta_solve_ex élague les sous-arbres à relaxation continue infaisable (exact ; sans effet si branching=0)
-//   inherit_infeas : 1 = une preuve d'infaisabilité d'un scénario est HÉRITÉE (λ-indépendante, monotone dans l'arbre) :
-//                    z_j fixé à 0 dans l'espace Gecode (driver GNN) et exclu des itérations suivantes (boucle SLD)
-//   scip_mode : 0 = désactivé (défaut) ; 1 = HYBRIDE : zeta_solve_ex avec budget de nœuds scip_nodes ; si dépassé ET si un incumbent
-//               faisable existe ET n_free >= scip_nf0 -> SCIP (via le hook, cf. scip_zeta.cpp) ; repli sur le B&B complet si
-//               SCIP échoue. N'a d'effet que si le binaire a installé le hook (CCPO_WITH_SCIP) et si branching=1.
-//   scip_nodes / scip_nf0 / scip_tlim : budget de nœuds (~1,8 µs/nœud : 6000 ≈ 10 ms), seuil n_free, limite de temps SCIP (s)
+// ── Configuration of zeta_solve for all the evaluations of L(λ) ──
+// PRODUCTION DEFAULT = (warm_mode 2, branching 1): greedy incumbent + cap ζ ≤ θ + DYNAMIC
+// branching (all EXACT: ζ identical to the old solver, checked on 64 nodes x 7 strategies, 0 difference).
+// Used by evaluate_ccpo_lagrangian(_omp) -> SLD, batched GNN driver,
+// Python bindings, AND by the FEAS_ONLY mode. Does NOT AFFECT the REF mode (Gecode alone, no zeta_solve).
+// Back to the old behavior: CCPO_ZETA_WARM=0 CCPO_ZETA_BRANCH=0 (environment variables, read ONCE
+// at first use -> read-only afterwards, thread-safe under OpenMP), or ccpo_zeta_set_config(0,0).
+//   warm_mode : 0 historical | 1 + greedy incumbent | 2 + greedy incumbent + θ cap
+//   branching : 0 given `order`, values U..L,0 | 1 DYNAMIC (zeta_solve_ex: argmax q* of the node,
+//               values by proximity to q*)
+//   infeas_prune : 1 = zeta_solve_ex prunes the subtrees whose continuous relaxation is infeasible (exact; no effect if branching=0)
+//   inherit_infeas : 1 = an infeasibility proof of a scenario is INHERITED (λ-independent, monotone in the tree):
+//                    z_j fixed to 0 in the Gecode space (GNN driver) and excluded from the following iterations (SLD loop)
+//   scip_mode : 0 = disabled (default); 1 = HYBRID: zeta_solve_ex with a node budget scip_nodes; if exceeded AND if a feasible
+//               incumbent exists AND n_free >= scip_nf0 -> SCIP (through the hook, see scip_zeta.cpp); fallback to the full B&B if
+//               SCIP fails. Only has an effect if the binary installed the hook (CCPO_WITH_SCIP) and if branching=1.
+//   scip_nodes / scip_nf0 / scip_tlim : node budget (~1.8 µs/node: 6000 ≈ 10 ms), n_free threshold, SCIP time limit (s)
 struct CCPOZetaConfig {
     int warm_mode = 2; int branching = 1; int infeas_prune = 1; int inherit_infeas = 1;
     int scip_mode = 0; long long scip_nodes = 6000; int scip_nf0 = 11; double scip_tlim = 20.0;
-    // évaluation de L(λ) PILOTÉE PAR L'ÉLAGAGE dans le driver batché (cf. evaluate_ccpo_lagrangian_lazy_omp).
-    // lazy = 0 : calcul exact de tous les ζ_j (défaut, comportement historique) ; 1 : encadrement + raffinement jusqu'à décision.
-    // lazy_check = 1 : calcule AUSSI L exact et compte les incohérences (validation ; coûte le calcul exact).
+    // PRUNING-DRIVEN evaluation of L(λ) in the batched driver (see evaluate_ccpo_lagrangian_lazy_omp).
+    // lazy = 0: exact computation of all ζ_j (default, historical behavior); 1: bracketing + refinement until a decision.
+    // lazy_check = 1: ALSO computes the exact L and counts the inconsistencies (validation; costs the exact computation).
     int lazy = 0; int lazy_check = 0;
-    // node_theta = 1 -> dans zeta_solve_ex, borne de nœud = coût fixé + min(relaxation continue, θ résiduel),
-    // θ résiduel = max entier du coût sur les actifs libres SANS contrainte de variance (theta_solve, exact : bornes L..U,
-    // cardinalité, intégralité). Majorant valide -> ζ inchangé (exact) ; 0 = comportement historique.
+    // node_theta = 1 -> in zeta_solve_ex, node bound = fixed cost + min(continuous relaxation, residual θ),
+    // residual θ = integer max of the cost over the free assets WITHOUT the variance constraint (theta_solve, exact: bounds L..U,
+    // cardinality, integrality). Valid upper bound -> ζ unchanged (exact); 0 = historical behavior.
     int node_theta = 0;
 };
 inline CCPOZetaConfig ccpo_zeta_config_from_env() {
@@ -617,13 +617,13 @@ inline CCPOZetaConfig ccpo_zeta_config_from_env() {
 inline CCPOZetaConfig& ccpo_zeta_config() { static CCPOZetaConfig c = ccpo_zeta_config_from_env(); return c; }
 
 // ═════════════════════════════════════════════════════════════════════════
-// zeta_solve_ex — variante EXPÉRIMENTALE (diagnostic de l'ordre de branchement)
+// zeta_solve_ex — EXPERIMENTAL variant (diagnostic of the branching order)
 // ═════════════════════════════════════════════════════════════════════════
-// Même problème, même borne d'élagage, même exactitude que zeta_solve ; seuls changent le choix de la
-// variable (var_sel : 0 = 1re de la liste libre, ordre `order` ; 1 = DYNAMIQUE : plus grande composante
-// de la solution q* de la relaxation du nœud) et l'ordre des valeurs (val_sel : 0 = U..L puis 0 ;
-// 1 = par proximité de q*_i, ex-aequo : valeur la plus haute d'abord). Les actifs libres sont tenus dans
-// une liste (plus un suffixe de `order` en mode dynamique). Non utilisée en production.
+// Same problem, same pruning bound, same exactness as zeta_solve; only the choice of the
+// variable changes (var_sel: 0 = 1st of the free list, order `order`; 1 = DYNAMIC: largest component
+// of the solution q* of the relaxation of the node) together with the value order (val_sel: 0 = U..L then 0;
+// 1 = by proximity to q*_i, ties: highest value first). The free assets are kept in
+// a list (no longer a suffix of `order` in dynamic mode). Not used in production.
 namespace ccpo_zeta_ex {
 struct StateX {
     int n, Q, k, L, U;
@@ -632,9 +632,9 @@ struct StateX {
     double B;
     const std::vector<double>* r_init;
     int var_sel = 0, val_sel = 0;
-    bool prune_infeas = false;   // élagage des sous-arbres dont la relaxation continue est infaisable
-    bool node_theta = false;     // borne de nœud renforcée par θ résiduel (cf. CCPOZetaConfig::node_theta)
-    int64_t node_limit = 0;      // >0 : abandon (aborted=true) au-delà de ce nombre de nœuds (hybride SCIP)
+    bool prune_infeas = false;   // pruning of the subtrees whose continuous relaxation is infeasible
+    bool node_theta = false;     // node bound strengthened by the residual θ (see CCPOZetaConfig::node_theta)
+    int64_t node_limit = 0;      // >0: abort (aborted=true) beyond this number of nodes (SCIP hybrid)
     bool aborted = false;
     std::vector<int> q;
     double best_value = -std::numeric_limits<double>::infinity();
@@ -672,10 +672,10 @@ inline void recurse_x(StateX& st, const std::vector<int>& free_list, int remaini
     double bound = fixed_cost + solve_quadratic_relaxation_bound(
         M, cost_free, r_free, static_cast<double>(remaining_q),
         st.B - fixed_risk - 2.0 * linear_contrib, &qstar, st.prune_infeas ? &relax_infeasible : nullptr);
-    if (relax_infeasible) return;   // aucun q (même continu) ne respecte le risque : sous-arbre infaisable
-    if (st.node_theta) {            // θ résiduel : max entier sans variance sur les libres (majorant exact du sous-arbre)
+    if (relax_infeasible) return;   // no q (even continuous) satisfies the risk: infeasible subtree
+    if (st.node_theta) {            // residual θ: integer max without variance over the free ones (exact upper bound of the subtree)
         const double th_res = (remaining_q == 0) ? 0.0
-            : theta_solve(m, remaining_q, remaining_k, st.L, st.U, cost_free).value;   // −∞ impossible ici (feasible_to_complete)
+            : theta_solve(m, remaining_q, remaining_k, st.L, st.U, cost_free).value;   // −∞ impossible here (feasible_to_complete)
         if (std::isfinite(th_res)) bound = std::min(bound, fixed_cost + th_res);
     }
     if (st.found && bound <= st.best_value + 1e-9) return;
@@ -704,7 +704,7 @@ inline void recurse_x(StateX& st, const std::vector<int>& free_list, int remaini
             continue;
         }
         if (v > remaining_q || remaining_k <= 0) continue;
-        // r[i]-r_init[i] = Σ_{j fixé actif} Σ_ij q_j  (cf. mise à jour de new_r ci-dessous)
+        // r[i]-r_init[i] = Σ_{j fixed active} Σ_ij q_j  (see the update of new_r below)
         const double delta_risk = (*st.Sigma)[i][i] * v * v + 2.0 * v * (r[i] - (*st.r_init)[i]);
         st.q[i] = v;
         std::vector<double> new_r = r;
@@ -749,32 +749,32 @@ inline ZetaResult zeta_solve_ex(
 }
 
 
-// Hook SCIP (installé par le binaire si compilé avec SCIP, cf. scip_zeta.cpp) : résout max c'q (même problème que zeta_solve) par un
-// solveur MIQCP, avec (init_q, init_val) comme solution initiale. Retour : 0 optimal (primal/dual valides, q vérifié exactement),
-// 1 infaisable, 2 limite, 3 erreur. Pas de #ifdef ici (évite toute violation d'ODR entre unités de compilation).
+// SCIP hook (installed by the binary if compiled with SCIP, see scip_zeta.cpp): solves max c'q (same problem as zeta_solve) with a
+// MIQCP solver, with (init_q, init_val) as initial solution. Returns: 0 optimal (primal/dual valid, q checked exactly),
+// 1 infeasible, 2 limit, 3 error. No #ifdef here (avoids any ODR violation between compilation units).
 using ScipZetaFn = int (*)(int n, int Q, int k, int L, int U, const std::vector<double>& cost,
                            const std::vector<std::vector<double>>& Sigma, double B, const std::vector<double>& r,
                            const std::vector<int>& init_q, double init_val, double tlim,
                            std::vector<int>& q_out, double& primal, double& dual);
 inline ScipZetaFn& ccpo_scip_hook() { static ScipZetaFn f = nullptr; return f; }
 
-struct CCPOZetaStats {                       // compteurs globaux (diagnostic ; atomiques, lisibles en fin d'exécution)
-    std::atomic<long long> calls{0};         // appels zeta_solve_cfg en mode hybride (n_free >= nf0)
-    std::atomic<long long> aborted{0};       // budget de nœuds dépassé
-    std::atomic<long long> scip_ok{0};       // résolus par SCIP (optimal, vérifié)
-    std::atomic<long long> scip_fail{0};     // SCIP en échec/limite/non vérifié -> repli B&B complet
-    std::atomic<long long> no_incumbent{0};  // budget dépassé sans incumbent -> B&B complet (pas de SCIP)
-    std::atomic<long long> scip_ns{0};       // temps passé dans SCIP (ns, cumulé sur les threads)
-    // évaluation pilotée par l'élagage (lazy) :
-    std::atomic<long long> lazy_evals{0};        // évaluations de L en mode lazy (hors nœuds prouvés infaisables d'emblée)
-    std::atomic<long long> lazy_prune_cheap{0};  // tranchées « élaguer » par l'encadrement initial (aucun ζ exact)
-    std::atomic<long long> lazy_keep_cheap{0};   // tranchées « garder » par l'encadrement initial (aucun ζ exact)
-    std::atomic<long long> lazy_refined{0};      // évaluations ayant nécessité des ζ exacts
-    std::atomic<long long> lazy_exact_solves{0}; // ζ exacts résolus (somme)
-    std::atomic<long long> lazy_scen{0};         // scénarios éligibles vus (somme)
-    std::atomic<long long> lazy_check_bad{0};    // lazy_check : décision ≠ exacte, ou L_lazy < L_exact
-    std::atomic<long long> lazy_check_n{0};      // lazy_check : évaluations contrôlées
-    std::atomic<long long> lazy_fallback{0};     // garde-fou : L⁺ non fini -> repli sur l'évaluation exacte
+struct CCPOZetaStats {                       // global counters (diagnostic; atomic, readable at the end of the run)
+    std::atomic<long long> calls{0};         // zeta_solve_cfg calls in hybrid mode (n_free >= nf0)
+    std::atomic<long long> aborted{0};       // node budget exceeded
+    std::atomic<long long> scip_ok{0};       // solved by SCIP (optimal, checked)
+    std::atomic<long long> scip_fail{0};     // SCIP failed/hit a limit/not checked -> fallback to the full B&B
+    std::atomic<long long> no_incumbent{0};  // budget exceeded without an incumbent -> full B&B (no SCIP)
+    std::atomic<long long> scip_ns{0};       // time spent in SCIP (ns, cumulated over the threads)
+    // pruning-driven (lazy) evaluation:
+    std::atomic<long long> lazy_evals{0};        // evaluations of L in lazy mode (excluding the nodes proven infeasible upfront)
+    std::atomic<long long> lazy_prune_cheap{0};  // decided « prune » by the initial bracketing (no exact ζ)
+    std::atomic<long long> lazy_keep_cheap{0};   // decided « keep » by the initial bracketing (no exact ζ)
+    std::atomic<long long> lazy_refined{0};      // evaluations that required exact ζ
+    std::atomic<long long> lazy_exact_solves{0}; // exact ζ solved (sum)
+    std::atomic<long long> lazy_scen{0};         // eligible scenarios seen (sum)
+    std::atomic<long long> lazy_check_bad{0};    // lazy_check: decision ≠ exact one, or L_lazy < L_exact
+    std::atomic<long long> lazy_check_n{0};      // lazy_check: evaluations checked
+    std::atomic<long long> lazy_fallback{0};     // safeguard: non-finite L⁺ -> fallback to the exact evaluation
 };
 inline CCPOZetaStats& ccpo_zeta_stats() { static CCPOZetaStats st; return st; }
 
@@ -791,15 +791,15 @@ inline ZetaResult zeta_solve_cfg(
         ccpo_zeta_stats().calls++;
         ZetaResult zr = zeta_solve_ex(n, Q, k, L, U, cost, Sigma, B, order, r_init, c.warm_mode, 1, 1, c.infeas_prune,
                                       static_cast<int64_t>(c.scip_nodes));
-        if (!zr.aborted) return zr;                       // fini sous le budget : exact, comme sans hybride
+        if (!zr.aborted) return zr;                       // finished within the budget: exact, as without the hybrid
         ccpo_zeta_stats().aborted++;
-        if (zr.feasible) {                                // jamais de preuve d'infaisabilité déléguée à SCIP
+        if (zr.feasible) {                                // infeasibility proofs are never delegated to SCIP
             std::vector<int> qs; double primal = 0.0, dual = 0.0;
             const auto t0 = std::chrono::steady_clock::now();
             const int rc = ccpo_scip_hook()(n, Q, k, L, U, cost, Sigma, B, r_init, zr.q, zr.value, c.scip_tlim, qs, primal, dual);
             ccpo_zeta_stats().scip_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
-            // accepté seulement si optimal, vérifié (par le hook) et écart primal-dual négligeable ; la valeur retournée est le MAJORANT
-            // max(primal, dual) (valide pour L(lambda), cf. notes/zeta_solve_etat_de_l_art.md), le q primal sert au sous-gradient.
+            // accepted only if optimal, checked (by the hook) and with a negligible primal-dual gap; the returned value is the UPPER BOUND
+            // max(primal, dual) (valid for L(lambda)), the primal q is used for the subgradient.
             const double tol = 1e-6 * std::max(1.0, std::abs(primal));
             if (rc == 0 && !qs.empty() && std::isfinite(primal) && std::isfinite(dual) && dual >= primal - tol && dual - primal <= tol
                 && primal >= zr.value - tol) {
@@ -820,30 +820,30 @@ inline ZetaResult zeta_solve_cfg(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// Presolve — élimine les scénarios PROVABLEMENT infaisables (z_j=0 forcé)
+// Presolve — eliminates the PROVABLY infeasible scenarios (z_j=0 forced)
 // ═════════════════════════════════════════════════════════════════════════
 //
-// La faisabilité de ζ_j (∃q∈D : q'Σ_j q ≤ B) ne dépend PAS de λ -- c'est une
-// propriété fixe du scénario, calculable UNE FOIS avant REF/BOUND (cf.
-// discussion : fixer des variables dans l'arbre externe ne peut que
-// RÉTRÉCIR l'ensemble faisable, jamais l'élargir -- un scénario infaisable
-// à la racine le reste à tout nœud descendant).
+// The feasibility of ζ_j (∃q∈D : q'Σ_j q ≤ B) does NOT depend on λ -- it is a
+// fixed property of the scenario, computable ONCE before REF/BOUND (fixing
+// variables in the outer tree can only
+// SHRINK the feasible set, never enlarge it -- a scenario infeasible
+// at the root stays so at every descendant node).
 //
-// Test : min_{0≤q≤U, Σq=Q} q'Σ_j q  >  B  ⟹  scénario prouvé infaisable.
-// Relaxation valide (D ⊆ {0≤q≤U, Σq=Q} : boîte sans plancher L, sans
-// cardinalité) -- un majorant du vrai minimum entier n'existerait pas ici,
-// c'est un MINORANT (le vrai minimum sur D ne peut être que ≥ ce résultat),
-// donc si même ce minorant dépasse B, le vrai minimum aussi -- sans risque
-// de faux positif (éliminer à tort un scénario faisable).
+// Test: min_{0≤q≤U, Σq=Q} q'Σ_j q  >  B  ⟹  scenario proven infeasible.
+// Valid relaxation (D ⊆ {0≤q≤U, Σq=Q}: box without the floor L, without
+// cardinality) -- this is not an upper bound on the true integer minimum,
+// it is a LOWER BOUND (the true minimum over D can only be ≥ this result),
+// so if even this lower bound exceeds B, the true minimum does too -- with no risk
+// of a false positive (wrongly eliminating a feasible scenario).
 //
-// Actif-set convexe (borne, boîte, égalité) -- convergence en au plus n+2
-// itérations, chacune un solve Cholesky O(n³). Mesuré : ~0.02ms/scénario à
-// n=30 -- négligeable face au coût de zeta_solve sur un cas dur.
+// Convex active set (bound, box, equality) -- convergence in at most n+2
+// iterations, each one an O(n³) Cholesky solve. Measured: ~0.02 ms/scenario at
+// n=30 -- negligible compared with the cost of zeta_solve on a hard case.
 
 inline double presolve_min_variance_box(
     int n, double Q, double U, const std::vector<std::vector<double>>& Sigma)
 {
-    std::vector<char> fixed(n, 0);  // 0=libre, 1=fixé à 0, 2=fixé à U
+    std::vector<char> fixed(n, 0);  // 0=free, 1=fixed at 0, 2=fixed at U
     std::vector<double> qval(n, 0.0);
 
     for (int iter = 0; iter < n + 2; ++iter) {
@@ -894,61 +894,61 @@ inline double presolve_min_variance_box(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// solve_ccpo_sld — boucle de sous-gradient, décomposition par scénario
+// solve_ccpo_sld — subgradient loop, scenario decomposition
 // ═════════════════════════════════════════════════════════════════════════
 //
-// Fidèle au patron MKP (sld_solver.cpp) -- même reformulation en sac-à-dos
-// min-coût sur z (problème-agnostique), même reparamétrage de centrage,
-// même règle de pas diminuant 1/√(t+1), même "meilleur itéré" (best_upper).
-// Seuls θ_j/ζ_j changent de nature (cf. ccpo_sld.hpp, ci-dessus).
+// Faithful to the MKP pattern (sld_solver.cpp) -- same reformulation as a
+// min-cost knapsack over z (problem-agnostic), same centering reparameterization,
+// same decreasing step rule 1/√(t+1), same "best iterate" (best_upper).
+// Only θ_j/ζ_j change in nature (see ccpo_sld.hpp, above).
 //
-// p_j = 1/N (uniforme) -- cohérent avec la contrainte de chance SAA
-// Σ_j z_j ≥ ⌈(1-ε)N⌉ (un compte, pas une somme pondérée).
+// p_j = 1/N (uniform) -- consistent with the SAA chance constraint
+// Σ_j z_j ≥ ⌈(1-ε)N⌉ (a count, not a weighted sum).
 //
-// Scénarios presolve-infaisables (infeasible_scenario[j]=true) : jamais
-// éligibles pour z_j=1 (exclus du sac-à-dos), contribuent toujours θ_j --
-// zeta_solve n'est JAMAIS appelé dessus (économie directe).
+// Presolve-infeasible scenarios (infeasible_scenario[j]=true): never
+// eligible for z_j=1 (excluded from the knapsack), always contribute θ_j --
+// zeta_solve is NEVER called on them (direct saving).
 
 struct SLDResult {
-    double L_star;                                     // meilleure (= plus petite) borne vue
+    double L_star;                                     // best (= smallest) bound seen
     std::vector<std::vector<double>> lambda_star;      // (N,n) -- lambda l'ayant atteinte
     int iterations_run;
-    // false ssi ce sous-problème RÉSIDUEL est prouvé infaisable (moins de
-    // min_feas scénarios éligibles restent réellement satisfaisables une
-    // fois les variables déjà fixées prises en compte -- indépendant de λ :
-    // la faisabilité de zeta_j ne dépend jamais de λ, donc
-    // une seule évaluation suffit à conclure). Si false, L_star/lambda_star
-    // n'ont pas de sens -- l'appelant doit traiter le nœud comme un échec
-    // immédiat, PAS poster une borne calculée à partir de valeurs infinies
-    // (cause d'un crash Gecode::Int::OutOfLimits corrigé).
+    // false iff this RESIDUAL subproblem is proven infeasible (fewer than
+    // min_feas eligible scenarios remain actually satisfiable once
+    // the variables already fixed are taken into account -- independent of λ:
+    // the feasibility of zeta_j never depends on λ, so
+    // a single evaluation is enough to conclude). If false, L_star/lambda_star
+    // are meaningless -- the caller must treat the node as an immediate
+    // failure, NOT post a bound computed from infinite values
+    // (this caused a Gecode::Int::OutOfLimits crash, now fixed).
     bool feasible = true;
 };
 
 // ═════════════════════════════════════════════════════════════════════════
-// evaluate_ccpo_lagrangian — évaluation "un coup" de L(λ), λ DONNÉ
+// evaluate_ccpo_lagrangian — "one-shot" evaluation of L(λ), for a GIVEN λ
 // ═════════════════════════════════════════════════════════════════════════
 //
-// Brique de base extraite de la boucle de sous-gradient (utilisée par
-// solve_ccpo_sld ci-dessous) et destinée à être appelée directement depuis
-// l'extérieur -- notamment depuis un binding Python pour l'entraînement d'un
-// GNN : `L(λ)` est une borne
-// SUPÉRIEURE VALIDE pour N'IMPORTE QUEL λ (dualité faible) -- un GNN peut donc proposer n'importe quel λ sans risque
-// de casser la validité, seule la SERRURE de la borne dépend de la qualité
-// de λ. Le sous-gradient retourné permet un entraînement par théorème de
-// l'enveloppe (backward analytique, sans différentier le code combinatoire
-// theta_solve/zeta_solve lui-même) -- même mécanisme que MKP
+// Basic building block extracted from the subgradient loop (used by
+// solve_ccpo_sld below) and meant to be called directly from
+// outside -- in particular from a Python binding for training a
+// GNN: `L(λ)` is a VALID
+// UPPER bound for ANY λ (weak duality) -- a GNN can therefore propose any λ without the risk
+// of breaking validity, only the TIGHTNESS of the bound depends on the quality
+// of λ. The returned subgradient allows training through the envelope
+// theorem (analytical backward, without differentiating the combinatorial code
+// theta_solve/zeta_solve itself) -- same mechanism as MKP
 // (lagrangian_sld_cpp + loss.backward()).
 //
-// `order` (ordre de branchement pour zeta_solve) est un paramètre plutôt que
-// recalculé ici : ne dépend que de cost_base (fixe pour tout le sous-arbre),
-// évite de le retrier à chaque appel dans une boucle d'entraînement.
+// `order` (branching order for zeta_solve) is a parameter rather than
+// recomputed here: it only depends on cost_base (fixed for the whole subtree),
+// avoids sorting it again at each call in a training loop.
 
 struct LagrangianEval {
-    double L;                                     // L(λ) -- borne valide pour CE λ
+    double L;                                     // L(λ) -- valid bound for THIS λ
     std::vector<std::vector<double>> subgrad;     // (N,n) : ∂L/∂λ_j[i] = x_j*[i] - x̄[i]
-    bool feasible = true;                         // false ssi sous-problème résiduel prouvé infaisable
-    // (N,) : 1 ssi zeta_solve a PROUVÉ le scénario j infaisable à ce nœud (indépendant de λ ; vrai aussi pour
-    // tout descendant) -> à hériter (cf. CCPOZetaConfig::inherit_infeas). Vide si non renseigné.
+    bool feasible = true;                         // false iff residual subproblem proven infeasible
+    // (N,): 1 iff zeta_solve PROVED scenario j infeasible at this node (independent of λ; also true for
+    // any descendant) -> to be inherited (see CCPOZetaConfig::inherit_infeas). Empty if not filled.
     std::vector<uint8_t> infeasible_found;
 };
 
@@ -961,10 +961,10 @@ inline LagrangianEval evaluate_ccpo_lagrangian(
     const std::vector<bool>& infeasible_scenario,
     const std::vector<std::vector<double>>& lambda,
     const std::vector<int>& order,
-    const std::vector<std::vector<double>>& R_ext)  // (N,n) -- correction linéaire
-                                                      // externe par scénario, cf.
-                                                      // zeta_solve::r_init. Toujours
-                                                      // (N,n) de zéros à la racine.
+    const std::vector<std::vector<double>>& R_ext)  // (N,n) -- external linear
+                                                      // correction per scenario, see
+                                                      // zeta_solve::r_init. Always
+                                                      // (N,n) zeros at the root.
 {
     const std::vector<double> p(N, 1.0 / N);
 
@@ -987,16 +987,16 @@ inline LagrangianEval evaluate_ccpo_lagrangian(
         theta_q[j] = tr.q;
 
         if (infeasible_scenario[j]) {
-            delta[j] = std::numeric_limits<double>::infinity();  // jamais sélectionné
+            delta[j] = std::numeric_limits<double>::infinity();  // never selected
             sel_q[j] = tr.q;                                     // sans objet (z_j=0 toujours)
             continue;
         }
         ZetaResult zr = zeta_solve_cfg(n, Q, k, L, U, cost_j, Sigma[j], B_vec[j], order, R_ext[j]);
         if (!zr.feasible) {
             infeas_found[j] = 1;
-            // Peut arriver légitimement sur un sous-problème RÉSIDUEL (cf.
-            // docstring SLDResult::feasible) -- la faisabilité de ζ_j ne
-            // dépend pas de λ, donc cette conclusion est valide pour tout λ.
+            // Can legitimately happen on a RESIDUAL subproblem (see the
+            // docstring of SLDResult::feasible) -- the feasibility of ζ_j does
+            // not depend on λ, so this conclusion is valid for any λ.
             delta[j] = std::numeric_limits<double>::infinity();
             sel_q[j] = tr.q;
             continue;
@@ -1007,15 +1007,15 @@ inline LagrangianEval evaluate_ccpo_lagrangian(
     }
 
     if (n_feasible_eligible < min_feas) {
-        // Moins de min_feas scénarios peuvent être satisfaits même en
-        // ignorant tout compromis de rendement -- sous-problème RÉSIDUEL
-        // prouvé infaisable, indépendamment de λ. NE PAS continuer vers
-        // knap_cost=+∞/L=-∞ (source du crash Gecode::Int::OutOfLimits
-        // corrigé).
+        // Fewer than min_feas scenarios can be satisfied even when
+        // ignoring any return trade-off -- RESIDUAL subproblem
+        // proven infeasible, independently of λ. DO NOT continue towards
+        // knap_cost=+∞/L=-∞ (this caused a Gecode::Int::OutOfLimits crash,
+        // now fixed).
         return {std::numeric_limits<double>::quiet_NaN(), {}, false, infeas_found};
     }
 
-    // ── Master : sac-à-dos min-coût, exact par tri (cf. sld_solver.cpp) ──
+    // ── Master: min-cost knapsack, exact by sorting (see sld_solver.cpp) ──
     std::vector<int> eligible;
     for (int j = 0; j < N; ++j)
         if (!infeasible_scenario[j]) eligible.push_back(j);
@@ -1034,7 +1034,7 @@ inline LagrangianEval evaluate_ccpo_lagrangian(
     for (int j = 0; j < N; ++j) sum_p_theta += p[j] * theta_val[j];
     const double L1 = sum_p_theta - knap_cost;
 
-    // x̄ et sous-gradient : x_j* = solution zeta si z_j=1 (retenu), sinon theta.
+    // x̄ and subgradient: x_j* = zeta solution if z_j=1 (kept), otherwise theta.
     std::vector<double> x_bar(n, 0.0);
     std::vector<std::vector<double>> x_star(N, std::vector<double>(n));
     for (int j = 0; j < N; ++j) {
@@ -1054,21 +1054,21 @@ inline LagrangianEval evaluate_ccpo_lagrangian(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// evaluate_ccpo_lagrangian_omp — IDENTIQUE à evaluate_ccpo_lagrangian
-// ci-dessus, boucle scénario (theta_solve + zeta_solve) parallélisée par
-// OpenMP (même schéma que solve_zeta_batch côté MKP, solver_bab/mkp/bnb_solver.cpp).
+// evaluate_ccpo_lagrangian_omp — IDENTICAL to evaluate_ccpo_lagrangian
+// above, scenario loop (theta_solve + zeta_solve) parallelized with
+// OpenMP (same scheme as solve_zeta_batch on the MKP side, solver_bab/mkp/bnb_solver.cpp).
 //
-// Chaque itération j écrit UNIQUEMENT dans theta_val[j]/theta_q[j]/
-// delta[j]/sel_q[j] (indices disjoints, pré-alloués avant la boucle) --
-// aucune dépendance entre itérations, donc parallélisable sans section
-// critique ni verrou. Seul n_feasible_eligible est partagé -- réduction.
-// theta_solve/zeta_solve sont des fonctions pures (aucun état
-// statique/global mutable, vérifié) -- thread-safe telles quelles.
+// Each iteration j writes ONLY into theta_val[j]/theta_q[j]/
+// delta[j]/sel_q[j] (disjoint indices, pre-allocated before the loop) --
+// no dependence between iterations, hence parallelizable without a critical
+// section or lock. Only n_feasible_eligible is shared -- reduction.
+// theta_solve/zeta_solve are pure functions (no mutable static/global
+// state, checked) -- thread-safe as they are.
 //
-// La partie "master" (tri + sac-à-dos min-coût sur δ_j, après la boucle)
-// reste séquentielle : coût O(N log N), négligeable face à N appels
-// zeta_solve (chacun potentiellement des secondes à un B&B quadratique exact
-// sans budget -- jusqu'à ~55 s par appel mesurés sur les plus grandes cellules).
+// The "master" part (sort + min-cost knapsack over δ_j, after the loop)
+// stays sequential: cost O(N log N), negligible compared with N calls to
+// zeta_solve (each potentially seconds for an exact quadratic B&B
+// without budget -- up to ~55 s per call measured on the largest cells).
 // ═════════════════════════════════════════════════════════════════════════
 
 inline LagrangianEval evaluate_ccpo_lagrangian_omp(
@@ -1161,21 +1161,21 @@ inline LagrangianEval evaluate_ccpo_lagrangian_omp(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// evaluate_ccpo_lagrangian_lazy_omp — évaluation de L(λ) PILOTÉE PAR L'ÉLAGAGE
+// evaluate_ccpo_lagrangian_lazy_omp — PRUNING-DRIVEN evaluation of L(λ)
 // ═════════════════════════════════════════════════════════════════════════
-// Le driver B&B n'a besoin de L(λ) que pour décider « L < tau » (nœud élagué) et pour poster obj ≤ ⌊cost_fixed + L⌋.
-// L(δ) = Σ p θ_j − (somme des min_feas plus petits p δ_j), δ_j = θ_j − ζ_j, est DÉCROISSANT en chaque δ_j.
-// Pour chaque scénario éligible, sans recherche :
-//   ζ_j⁻ = valeur de l'incumbent glouton (point faisable) ≤ ζ_j ; −∞ si aucun ;
-//   ζ_j⁺ = min(θ_j, borne de la relaxation continue à la racine) ≥ ζ_j ;
-//   relaxation infaisable (si infeas_prune) -> scénario PROUVÉ infaisable (même preuve que zeta_solve_ex à la racine).
-// D'où δ_j ∈ [θ_j − ζ_j⁺, θ_j − ζ_j⁻] et L⁻ = L(δ⁺) ≤ L(λ) ≤ L⁺ = L(δ⁻).
-//   L⁺ < tau  -> élaguer (décision identique au calcul exact) ;
-//   L⁻ ≥ tau  -> pas d'élagage possible même avec ζ exacts ; on renvoie L⁺ (borne VALIDE, éventuellement plus lâche) ;
-//   sinon     -> ζ exacts (zeta_solve_cfg, inchangé) sur les scénarios à intervalle le plus large, par paquets, jusqu'à décision.
-// Tous les scénarios raffinés -> L exact. Les ζ calculés restent EXACTS ; seuls les scénarios non nécessaires ne sont pas résolus.
-// tau = −∞ : aucun élagage possible -> renvoie L⁺ sans aucun ζ exact. Sous-gradient NON calculé (inutile au driver).
-// feasible = false ssi moins de min_feas scénarios non prouvés infaisables (preuves exactes uniquement), comme l'exact.
+// The B&B driver only needs L(λ) to decide « L < tau » (node pruned) and to post obj ≤ ⌊cost_fixed + L⌋.
+// L(δ) = Σ p θ_j − (sum of the min_feas smallest p δ_j), δ_j = θ_j − ζ_j, is DECREASING in each δ_j.
+// For each eligible scenario, without search:
+//   ζ_j⁻ = value of the greedy incumbent (feasible point) ≤ ζ_j; −∞ if none;
+//   ζ_j⁺ = min(θ_j, bound of the continuous relaxation at the root) ≥ ζ_j;
+//   infeasible relaxation (if infeas_prune) -> scenario PROVEN infeasible (same proof as zeta_solve_ex at the root).
+// Hence δ_j ∈ [θ_j − ζ_j⁺, θ_j − ζ_j⁻] and L⁻ = L(δ⁺) ≤ L(λ) ≤ L⁺ = L(δ⁻).
+//   L⁺ < tau  -> prune (decision identical to the exact computation);
+//   L⁻ ≥ tau  -> no pruning possible even with exact ζ; L⁺ is returned (VALID bound, possibly looser);
+//   otherwise -> exact ζ (zeta_solve_cfg, unchanged) on the scenarios with the widest interval, in packets, until a decision.
+// All scenarios refined -> exact L. The computed ζ remain EXACT; only the scenarios that are not needed are not solved.
+// tau = −∞: no pruning possible -> returns L⁺ without any exact ζ. Subgradient NOT computed (useless for the driver).
+// feasible = false iff fewer than min_feas scenarios not proven infeasible (exact proofs only), as for the exact version.
 inline double ccpo_L_from_delta(const std::vector<double>& theta_val, const std::vector<double>& delta,
                                 const std::vector<int>& eligible, int min_feas, int N)
 {
@@ -1224,10 +1224,10 @@ inline LagrangianEval evaluate_ccpo_lagrangian_lazy_omp(
         const ThetaResult thr = theta_solve(n, Q, k, L, U, cost[j]);
         theta_val[j] = thr.value;
         if (infeasible_scenario[j]) continue;                       // δ = +∞ (jamais retenu), comme l'exact
-        // ensemble D vide (Σq = Q, cardinalité, bornes irréalisables) : ζ_j ≤ θ_j = −∞ -> scénario PROUVÉ infaisable
-        // (correctif : sinon δ⁻ = −∞ − (−∞) = NaN -> L NaN -> Gecode::Int::OutOfLimits)
+        // empty set D (Σq = Q, cardinality, bounds unattainable): ζ_j ≤ θ_j = −∞ -> scenario PROVEN infeasible
+        // (fix: otherwise δ⁻ = −∞ − (−∞) = NaN -> L NaN -> Gecode::Int::OutOfLimits)
         if (!thr.feasible || !std::isfinite(thr.value)) { infeas_found[j] = 1; exact[j] = 1; continue; }
-        // borne supérieure : relaxation continue à la racine (mêmes arguments que recurse_x à la racine)
+        // upper bound: continuous relaxation at the root (same arguments as recurse_x at the root)
         bool relax_inf = false;
         const double rb = solve_quadratic_relaxation_bound(Sigma[j], cost[j], R_ext[j], static_cast<double>(Q), B_vec[j],
                                                            nullptr, cfg.infeas_prune ? &relax_inf : nullptr);
@@ -1239,9 +1239,9 @@ inline LagrangianEval evaluate_ccpo_lagrangian_lazy_omp(
         dhi[j] = gi.found ? std::max(0.0, theta_val[j] - gi.value) : INF;
         if (gi.found && gi.value >= theta_val[j] - 1e-9 * std::max(1.0, std::abs(theta_val[j]))) { dlo[j] = dhi[j]; exact[j] = 1; }
     }
-    std::vector<int> eligible;                                       // non prouvés infaisables (presolve ou relaxation)
+    std::vector<int> eligible;                                       // not proven infeasible (presolve or relaxation)
     for (int j = 0; j < N; ++j) if (elig_flag[j]) eligible.push_back(j);
-    // feasibilité : même règle que l'exact, avec les seules preuves exactes disponibles
+    // feasibility: same rule as the exact version, with the only exact proofs available
     if (static_cast<int>(eligible.size()) < min_feas)
         return {std::numeric_limits<double>::quiet_NaN(), {}, false, infeas_found};
 
@@ -1249,7 +1249,7 @@ inline LagrangianEval evaluate_ccpo_lagrangian_lazy_omp(
     st.lazy_evals++; st.lazy_scen += static_cast<long long>(eligible.size());
     double Lhi = ccpo_L_from_delta(theta_val, dlo, eligible, min_feas, N);
     double Llo = ccpo_L_from_delta(theta_val, dhi, eligible, min_feas, N);
-    if (std::isnan(Lhi) || !std::isfinite(Lhi)) {                   // garde-fou : jamais de borne non finie -> calcul exact
+    if (std::isnan(Lhi) || !std::isfinite(Lhi)) {                   // safeguard: never a non-finite bound -> exact computation
         st.lazy_fallback++;
         return evaluate_ccpo_lagrangian_omp(n, N, k, Q, L, U, cost_base, Sigma, B_vec, min_feas, infeasible_scenario,
                                             lambda, order, R_ext);
@@ -1275,7 +1275,7 @@ inline LagrangianEval evaluate_ccpo_lagrangian_lazy_omp(
         }
         st.lazy_exact_solves += static_cast<long long>(end - pos);
         pos = end;
-        std::vector<int> elig2;                                      // les infaisables découverts sortent (δ = +∞ dans les deux)
+        std::vector<int> elig2;                                      // the infeasible ones discovered leave (δ = +∞ in both)
         for (int j : eligible) if (!(infeas_found[j])) elig2.push_back(j);
         if (static_cast<int>(elig2.size()) < min_feas)
             return {std::numeric_limits<double>::quiet_NaN(), {}, false, infeas_found};
@@ -1287,36 +1287,36 @@ inline LagrangianEval evaluate_ccpo_lagrangian_lazy_omp(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// solve_ccpo_sld — boucle de sous-gradient (appelle evaluate_ccpo_lagrangian
-// à chaque itération, sans dupliquer sa logique)
+// solve_ccpo_sld — subgradient loop (calls evaluate_ccpo_lagrangian
+// at each iteration, without duplicating its logic)
 // ═════════════════════════════════════════════════════════════════════════
 
 inline SLDResult solve_ccpo_sld(
     int n, int N, int k, int Q, int L, int U,
     const std::vector<double>& cost_base,                          // c, SANS lambda
-    const std::vector<std::vector<std::vector<double>>>& Sigma,    // (N,n,n) dense par scénario
-    const std::vector<double>& B_vec,                              // budget résiduel PAR scénario
-                                                                    // (= B partout à la racine ;
-                                                                    // B - risque_fixé_j à un nœud)
+    const std::vector<std::vector<std::vector<double>>>& Sigma,    // (N,n,n) dense per scenario
+    const std::vector<double>& B_vec,                              // residual budget PER scenario
+                                                                    // (= B everywhere at the root;
+                                                                    // B - fixed_risk_j at a node)
     int min_feas,
     const std::vector<bool>& infeasible_scenario,
     int T,
     std::vector<std::vector<double>> lambda,                       // (N,n) -- init (0 = cold start)
     const std::vector<std::vector<double>>& R_ext,                 // (N,n) -- cf. evaluate_ccpo_lagrangian
     double rel_tol = 1e-4, int tol_window = 30,
-    bool use_omp = false)   // evalue L(lambda) avec la boucle scenario OpenMP (comparaison a parallelisme egal avec le chemin GNN)
+    bool use_omp = false)   // evaluates L(lambda) with the OpenMP scenario loop (comparison with the GNN path at equal parallelism)
 {
     std::vector<int> order(n);
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(),
               [&](int a, int b) { return cost_base[a] > cost_base[b]; });
 
-    // Faisabilité STRUCTURELLE du sous-problème résiduel (indépendante du
-    // scénario ET de λ -- ne dépend que de n,Q,k,L,U) : si theta_solve ne
-    // trouve aucune taille de support réalisable, aucun q ne peut compléter
-    // ce nœud, quel que soit le coût utilisé. Vérifiée UNE FOIS ici plutôt
-    // que redondamment à chaque scénario/itération (cf. bug latent trouvé
-    // sous gdb).
+    // STRUCTURAL feasibility of the residual subproblem (independent of the
+    // scenario AND of λ -- only depends on n,Q,k,L,U): if theta_solve
+    // finds no feasible support size, no q can complete
+    // this node, whatever the cost used. Checked ONCE here rather
+    // than redundantly at each scenario/iteration (see the latent bug found
+    // under gdb).
     {
         ThetaResult probe = theta_solve(n, Q, k, L, U, cost_base);
         if (!probe.feasible)
@@ -1327,8 +1327,8 @@ inline SLDResult solve_ccpo_sld(
     std::vector<std::vector<double>> best_lambda = lambda;
     std::vector<double> L_history;
 
-    // Héritage des preuves d'infaisabilité entre itérations : la faisabilité de zeta_j ne dépend pas de λ, donc un
-    // scénario prouvé infaisable à l'itération t l'est à toutes les suivantes (inutile de le re-prouver T fois).
+    // Inheritance of the infeasibility proofs between iterations: the feasibility of zeta_j does not depend on λ, so a
+    // scenario proven infeasible at iteration t stays so at all the following ones (no need to prove it again T times).
     std::vector<bool> infeas_local = infeasible_scenario;
     const bool inherit = ccpo_zeta_config().inherit_infeas != 0;
 
@@ -1354,7 +1354,7 @@ inline SLDResult solve_ccpo_sld(
         std::cerr << "iter=" << iter << " L1=" << ev.L << " best_L=" << best_L << "\n";
 #endif
 
-        // Critère d'arrêt : amélioration relative de best_L sur une fenêtre glissante.
+        // Stopping criterion: relative improvement of best_L over a sliding window.
         L_history.push_back(best_L);
         if (static_cast<int>(L_history.size()) > tol_window) {
             const double old = L_history[L_history.size() - 1 - tol_window];
@@ -1362,7 +1362,7 @@ inline SLDResult solve_ccpo_sld(
             if (rel_impr < rel_tol) { ++iter; break; }
         }
 
-        // Pas diminuant + mise à jour (λ_j ← λ_j − pas·sous-gradient_j).
+        // Decreasing step + update (λ_j ← λ_j − step·subgradient_j).
         const double step = 1.0 / std::sqrt(static_cast<double>(iter + 1));
         for (int j = 0; j < N; ++j)
             for (int i = 0; i < n; ++i)
@@ -1372,10 +1372,10 @@ inline SLDResult solve_ccpo_sld(
     return {best_L, best_lambda, iter};
 }
 
-// Retourne, pour chaque scénario j (0..N-1), true si PROUVÉ infaisable
-// (z_j doit être fixé à 0). `sigma` : triangle supérieur par scénario, même
-// format que CCPOSharedData::sigma. `dense_buf` réutilisé entre appels pour
-// éviter n reallocations O(n²) par scénario.
+// Returns, for each scenario j (0..N-1), true if PROVEN infeasible
+// (z_j must be fixed to 0). `sigma`: upper triangle per scenario, same
+// format as CCPOSharedData::sigma. `dense_buf` reused between calls to
+// avoid n O(n²) reallocations per scenario.
 inline std::vector<bool> presolve_infeasible_scenarios(
     int n, int Q, int U, double B,
     const std::vector<std::vector<SigmaTriplet3>>& sigma)
@@ -1383,7 +1383,7 @@ inline std::vector<bool> presolve_infeasible_scenarios(
     const int N = static_cast<int>(sigma.size());
     std::vector<bool> infeasible(N, false);
     std::vector<std::vector<double>> dense(n, std::vector<double>(n, 0.0));
-    // Défaut : presolve exact certifié ; CCPO_PRESOLVE=legacy : ancien presolve (reproduction seulement, peut écarter à tort).
+    // Default: certified exact presolve; CCPO_PRESOLVE=legacy: old presolve (reproduction only, may wrongly discard).
     const bool exact = ccpo_presolve_exact::use_exact_from_env();
 
     for (int j = 0; j < N; ++j) {
@@ -1393,7 +1393,7 @@ inline std::vector<bool> presolve_infeasible_scenarios(
             dense[t[1]][t[0]] = t[2];
         }
         if (exact) {
-            // borne inférieure CERTIFIÉE (exacte) du min boîte, cf. ccpo_presolve_exact.hpp.
+            // CERTIFIED (exact) lower bound of the box min, see ccpo_presolve_exact.hpp.
             const auto r = ccpo_presolve_exact::box_min_certified(n, Q, U, dense);
             infeasible[j] = r.lower > B * (1.0 + ccpo_presolve_exact::kRelTol);
         } else {

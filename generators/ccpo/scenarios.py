@@ -1,33 +1,33 @@
 """
-scenarios.py — Perturbation de l'instance mère en N scénarios de covariance,
-étages (a)(b)(c)(d).
+scenarios.py — Perturbation of the mother instance into N covariance scenarios,
+stages (a)(b)(c)(d).
 
-On perturbe les **facteurs** (beta, psi, sigma_f), jamais Sigma directement : toute
-matrice de la forme `sigma_f**2 * outer(beta, beta) + diag(psi)` avec `psi > 0` est PSD
-par construction, ce qu'une perturbation entrée par entrée ne garantirait pas.
+The **factors** (beta, psi, sigma_f) are perturbed, never Sigma directly: any
+matrix of the form `sigma_f**2 * outer(beta, beta) + diag(psi)` with `psi > 0` is PSD
+by construction, which an entry-wise perturbation would not guarantee.
 
-Étages :
-    (a) bruit d'estimation sur les chargements :
+Stages:
+    (a) estimation noise on the loadings:
             beta_j = beta * (1 + delta),   delta ~ N(0, noise_beta**2)
-    (b) bruit log-normal sur les variances idiosyncratiques (positivité garantie) :
+    (b) log-normal noise on the idiosyncratic variances (positivity guaranteed):
             psi_j  = psi * exp(eta),       eta   ~ N(0, noise_psi**2)
-    (c) régime de volatilité de marché — COMMUN à tous les actifs du scénario j :
-            sigma_f_j = sigma_f * exp(zeta_j),   zeta_j ~ N(0, noise_market**2)  (scalaire)
-        C'est ce qui corrèle les scénarios entre eux : sans lui, ils sont trop
-        interchangeables et `∑ z_j ≥ (1-eps)N` devient triviale.
-    (d) chocs idiosyncratiques discrets :
+    (c) market volatility regime — COMMON to all assets of scenario j:
+            sigma_f_j = sigma_f * exp(zeta_j),   zeta_j ~ N(0, noise_market**2)  (scalar)
+        This is what correlates the scenarios with each other: without it, they are too
+        interchangeable and `∑ z_j ≥ (1-eps)N` becomes trivial.
+    (d) discrete idiosyncratic shocks:
             psi_j *= where(shock_j, kappa, 1.0),   shock_j ~ Bernoulli(p_shock)
-        Analogue du Bernoulli du protocole MKP (item absent -> poids nuls). Sans lui,
-        `eps` ne fait que découper une queue gaussienne et l'optimum varie à peine.
+        Analogue of the Bernoulli of the MKP protocol (missing item -> zero weights). Without it,
+        `eps` only cuts a Gaussian tail and the optimum barely changes.
 
-`psi_j > 0` reste automatique (produit de `psi > 0` par des facteurs strictement
-positifs : `exp(eta)`, et `kappa`/`1.0` tous deux > 0), donc aucun rejet-retirage n'est
-nécessaire.
+`psi_j > 0` remains automatic (product of `psi > 0` by strictly positive
+factors: `exp(eta)`, and `kappa`/`1.0`, both > 0), so no rejection sampling is
+needed.
 
-Les étages (c) et (d) sont désactivables via `include_market_regime`/`include_shocks`
-(défaut : activés) — utile pour le test de monotonicité de dispersion
-(`test_dispersion_increases_with_each_stage`) qui vérifie que chaque étage
-ajoute effectivement de la dispersion, pas pour un usage en production.
+Stages (c) and (d) can be disabled via `include_market_regime`/`include_shocks`
+(default: enabled) — useful for the dispersion monotonicity test
+(`test_dispersion_increases_with_each_stage`), which checks that each stage
+actually adds dispersion, not for production use.
 """
 
 from __future__ import annotations
@@ -43,19 +43,19 @@ NOISE_PSI_DEFAULT = 0.10
 NOISE_MARKET_DEFAULT = 0.15
 P_SHOCK_DEFAULT = 0.05
 KAPPA_DEFAULT = 5.0
-# Coefficients par défaut, sous la forme attendue par writers.write_episode(noise_params=...) (écrits dans meta.txt).
+# Default coefficients, in the form expected by writers.write_episode(noise_params=...) (written to meta.txt).
 NOISE_PARAMS_DEFAULT = {"noise_beta": NOISE_BETA_DEFAULT, "noise_psi": NOISE_PSI_DEFAULT,
                         "noise_market": NOISE_MARKET_DEFAULT, "p_shock": P_SHOCK_DEFAULT, "kappa": KAPPA_DEFAULT}
 
 
 @dataclass
 class ScenarioSet:
-    """N scénarios de covariance dérivés d'une instance mère."""
+    """N covariance scenarios derived from a mother instance."""
 
     N: int
     beta: np.ndarray  # (N, n)
     psi: np.ndarray  # (N, n)
-    sigma_f: np.ndarray  # (N,) -- varie si include_market_regime (étage (c))
+    sigma_f: np.ndarray  # (N,) -- varies if include_market_regime (stage (c))
     Sigma: np.ndarray  # (N, n, n)
 
 
@@ -72,11 +72,11 @@ def generate_scenarios(
     include_shocks: bool = True,
 ) -> ScenarioSet:
     """
-    Génère N scénarios de covariance par perturbation des facteurs de `mother`,
-    étages (a)(b)(c)(d) (cf. docstring du module).
+    Generates N covariance scenarios by perturbing the factors of `mother`,
+    stages (a)(b)(c)(d) (see the module docstring).
 
-    `include_market_regime`/`include_shocks` permettent de désactiver (c)/(d)
-    individuellement — réservé aux tests d'ablation, pas à un usage en production.
+    `include_market_regime`/`include_shocks` allow disabling (c)/(d)
+    individually — reserved for ablation tests, not for production use.
     """
     n = mother.n
     delta = rng.normal(0.0, noise_beta, size=(N, n))

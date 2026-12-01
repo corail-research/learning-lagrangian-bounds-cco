@@ -1,16 +1,16 @@
 """
-find_infeasible_nodes.py — étiquette chaque exemple d'entraînement/VAL (même sélection que train_ccpo_gnn.py) selon
-que son sous-arbre contient une solution.
+find_infeasible_nodes.py — labels each training/VAL example (same selection as train_ccpo_gnn.py) according to
+whether its subtree contains a solution.
 
-Pour chaque nœud : force brute EXACTE sur les variables libres (toutes les affectations Σ = Q_res, <= k_res actives,
-valeurs {0}∪[L,U]), compte des scénarios satisfaits sur la solution COMPLÈTE (variables fixées incluses), TOUS les
-scénarios (indépendant du presolve). Statut :
-  feasible   : au moins une affectation satisfait >= min_feas scénarios (v*_libre fini, donné) ;
-  infeasible : aucune (v* = -inf) -> L(λ) non borné inférieurement sur ce nœud ;
-  unknown    : énumération > --cap affectations (non tranché).
-Racines (depth 0) : faisables par construction (l'instance a un optimum, même sous l'ancien modèle sur-contraint),
-marquées feasible sans énumération.
-Sortie JSONL, une ligne par exemple : n, N, inst, idx, depth, n_free, status, vstar_free, n_enum.
+For each node: EXACT brute force over the free variables (all assignments Σ = Q_res, <= k_res active,
+values {0}∪[L,U]), count of the scenarios satisfied by the COMPLETE solution (fixed variables included), ALL
+scenarios (independent of the presolve). Status:
+  feasible   : at least one assignment satisfies >= min_feas scenarios (v*_free finite, given);
+  infeasible : none (v* = -inf) -> L(λ) unbounded below on this node;
+  unknown    : enumeration > --cap assignments (undecided).
+Roots (depth 0): feasible by construction (the instance has an optimum, even under the old over-constrained model),
+marked feasible without enumeration.
+JSONL output, one line per example: n, N, inst, idx, depth, n_free, status, vstar_free, n_enum.
 """
 from __future__ import annotations
 
@@ -72,10 +72,10 @@ def main():
         sys.exit(f"{a.out} existe : refus d'écraser")
     _init(a.data_dir)
     sel = T.stratified_select(CELLS, a.target_graphs, a.root_frac, random.Random(a.seed))
-    # plus gros d'abord (équilibrage de charge)
+    # largest first (load balancing)
     sel = sorted(sel, key=lambda e: -e.n)
     cnt = {}
-    with Pool(a.procs) as pool, open(a.out, "x") as f:  # fork : CELLS hérité, partagé en copie à l'écriture
+    with Pool(a.procs) as pool, open(a.out, "x") as f:  # fork: CELLS inherited, shared copy-on-write
         for r in pool.imap_unordered(label, [(e, a.cap) for e in sel], chunksize=8):
             f.write(json.dumps(r) + "\n")
             cnt[(r["n"], r["N"], r["status"])] = cnt.get((r["n"], r["N"], r["status"]), 0) + 1

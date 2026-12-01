@@ -1,16 +1,16 @@
 """
-test_correspondence.py — Correspondance Python / C++ / TorchScript du GNN CCPO, sur des nœuds RÉELS
-de la collecte (toutes cellules, profondeurs variées) :
+test_correspondence.py — Python / C++ / TorchScript correspondence of the CCPO GNN, on REAL nodes
+of the collection (all cells, various depths):
 
-  1. Graphe Python (ccpo_graph.py) vs C++ (ccpo_graph.so) : features de nœud v1/v2/v3, contexte,
-     arêtes et poids d'arêtes façon CCMKP.
-  2. Modèle eager CCPOGNN vs CCPOGNNScriptableBatched (B=1 et B>1) vs module TorchScript
-     sauvegardé/rechargé, pour plusieurs configurations (poids aléatoires) ; attributs
-     feat_version/edge_mode présents dans l'export ; centrage : somme nulle sur les scénarios éligibles.
+  1. Python graph (ccpo_graph.py) vs C++ (ccpo_graph.so): v1/v2/v3 node features, context,
+     edges and CCMKP-style edge weights.
+  2. Eager model CCPOGNN vs CCPOGNNScriptableBatched (B=1 and B>1) vs saved/reloaded
+     TorchScript module, for several configurations (random weights); attributes
+     feat_version/edge_mode present in the export; centering: zero sum over the eligible scenarios.
 
-Usage : python3 gnn/ccpo/test_correspondence.py [--data_dir DIR]
-  (DIR : dossier de collecte, nodes_*_feasible.txt ; défaut $CCPO_DATA_DIR)
-Sortie : "STATUT: OK" / "STATUT: ECHEC" (code de retour 1).
+Usage: python3 gnn/ccpo/test_correspondence.py [--data_dir DIR]
+  (DIR: collection folder, nodes_*_feasible.txt; default $CCPO_DATA_DIR)
+Output: "STATUT: OK" / "STATUT: ECHEC" (return code 1).
 """
 from __future__ import annotations
 
@@ -47,8 +47,8 @@ def check(cond, msg):
 
 
 def pick_nodes(cells):
-    """N_PER_CELL nœuds par cellule, profondeurs variées (racines comprises), plus
-    des groupes (même instance, même n_free) pour les tests de batching."""
+    """N_PER_CELL nodes per cell, various depths (roots included), plus
+    groups (same instance, same n_free) for the batching tests."""
     rng = np.random.default_rng(0)
     out = []
     for (n, N), cell in sorted(cells.items()):
@@ -100,7 +100,7 @@ def test_graph(cells, examples):
         if d3.size and d3.max() > TOL:
             col = int(np.unravel_index(d3.argmax(), d3.shape)[1])
             print(f"  v3 col {col} écart {d3.max():.3e} {ex}", flush=True)
-        # colonnes inchangées v2 -> v3
+        # columns unchanged v2 -> v3
         same = [2, 5, 10, 11, 12, 13, 21, 22, 25]
         mx["v3_vs_v2_cols_inchangees"] = max(mx["v3_vs_v2_cols_inchangees"],
                                              float(np.abs(f3p[:, same] - f2p[:, same]).max(initial=0)))
@@ -110,7 +110,7 @@ def test_graph(cells, examples):
                                                ri.infeasible, ri.depth, ri.n_total, ri.frac_fixed_active,
                                                ri.cost_fixed, ri.c_scale, ri.sigma_scale, ri.epsilon, fv, ri.B_orig)
             mx[f"ctx_v{fv}"] = max(mx[f"ctx_v{fv}"], float(np.abs(cp.astype(np.float64) - cc).max()))
-            if fv < 3:  # ancien point d'entrée (sans B_orig) : non-régression
+            if fv < 3:  # old entry point (without B_orig): non-regression
                 co = build_context_features_v_cpp(ri.n_free, ri.N, ri.k_res, ri.Q_res, ri.U, ri.B_res,
                                                   ri.infeasible, ri.depth, ri.n_total, ri.frac_fixed_active,
                                                   ri.cost_fixed, ri.c_scale, ri.sigma_scale, ri.epsilon, fv)
@@ -130,7 +130,7 @@ def test_graph(cells, examples):
 
 
 def batch_groups(cells, examples, want=3):
-    """Groupes de nœuds (même instance, même n_free) -- contrat de batching du B&B."""
+    """Groups of nodes (same instance, same n_free) -- batching contract of the B&B."""
     groups = []
     seen = set()
     for ex in examples:

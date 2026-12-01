@@ -1,31 +1,31 @@
 /*
- * main_root_compare_ccpo.cpp — CCPO : GNN un-coup vs sous-gradient À LA RACINE (protocole t*, mirroir de
- * test_paper/mkp/trillium/gnn_vs_subgrad côté MKP), en DEUX phases pour ne réserver un GPU que le temps du forward :
+ * main_root_compare_ccpo.cpp — CCPO: one-shot GNN vs subgradient AT THE ROOT (t* protocol, mirror of
+ * test_paper/mkp/gnn_vs_subgrad on the MKP side), in TWO phases so that a GPU is only reserved for the forward:
  *
- * Sur le sous-problème résiduel de la racine (après la propagation CP de la racine, aucune variable branchée) :
- *   phase "gnn" (nœud GPU) : λ_GNN = backend.query_batch (graphe C++ + forward TorchScript) -- EXACTEMENT le chemin d'un
- *       nœud du driver batché (gecode_bab_ccpo_gnn_batched.cpp::flush_bucket), batch de taille 1 -- suivi de L(λ_GNN) par
- *       evaluate_ccpo_lagrangian_omp. Un appel de pré-chauffage (JIT TorchScript, allocations CUDA) puis `reps` appels
- *       chronométrés -> médianes. λ_GNN est écrit dans <lambda_out> (texte, %.17g) pour la phase suivante.
- *   phase "subgrad" (nœud CPU) : relit λ_GNN, RÉ-ÉVALUE L(λ_GNN) sur ce nœud (`reps` appels chronométrés -> médiane : le coût
- *       d'évaluation d'un appel GNN mesuré sur le MÊME CPU que le sous-gradient ; la borne doit coïncider avec celle de la
- *       phase gnn), puis sous-gradient : réplique de solve_ccpo_sld (ccpo_sld.hpp : cold start λ=0, pas 1/sqrt(t+1),
- *       meilleur itéré, sondage theta_solve, héritage d'infaisabilité selon CCPO_ZETA_INHERIT), chronométré par
- *       itération et arrêté dès que best_L(t) <= L(λ_GNN). t* et son temps sont MESURÉS (pas extrapolés). Le critère
- *       d'arrêt rel_tol/tol_window de production n'est PAS appliqué (il censurerait t* par la convergence lente) :
- *       l'itération où il se serait déclenché est rapportée (conv_iter, -1 sinon). Censure : T_max ou time_lim.
- * Les bornes sont rapportées à l'échelle de l'objectif (cost_fixed + L).
+ * On the residual subproblem of the root (after the CP propagation of the root, no variable branched on):
+ *   "gnn" phase (GPU node): λ_GNN = backend.query_batch (C++ graph + TorchScript forward) -- EXACTLY the path of a
+ *       node of the batched driver (gecode_bab_ccpo_gnn_batched.cpp::flush_bucket), batch of size 1 -- followed by L(λ_GNN) through
+ *       evaluate_ccpo_lagrangian_omp. One warm-up call (TorchScript JIT, CUDA allocations) then `reps` timed
+ *       calls -> medians. λ_GNN is written to <lambda_out> (text, %.17g) for the next phase.
+ *   "subgrad" phase (CPU node): rereads λ_GNN, RE-EVALUATES L(λ_GNN) on this node (`reps` timed calls -> median: the
+ *       evaluation cost of one GNN call measured on the SAME CPU as the subgradient; the bound must coincide with that of the
+ *       gnn phase), then subgradient: replica of solve_ccpo_sld (ccpo_sld.hpp: cold start λ=0, step 1/sqrt(t+1),
+ *       best iterate, theta_solve probing, inheritance of infeasibility according to CCPO_ZETA_INHERIT), timed per
+ *       iteration and stopped as soon as best_L(t) <= L(λ_GNN). t* and its time are MEASURED (not extrapolated). The production
+ *       stopping criterion rel_tol/tol_window is NOT applied (it would censor t* through slow convergence):
+ *       the iteration at which it would have triggered is reported (conv_iter, -1 otherwise). Censoring: T_max or time_lim.
+ * The bounds are reported on the scale of the objective (cost_fixed + L).
  *
- * Usage :
- *   bab_ccpo_rootcmp gnn     <épisode> <scripted.pt> <cpu|cuda> <omp_threads> <torch_threads> <lambda_out> [reps=5]
- *     stdout : n,N,n_free,gnn_bound,gnn_time_s,gnn_graph_s,gnn_forward_s,gnn_eval_s
- *   bab_ccpo_rootcmp subgrad <épisode> <lambda_in> <omp_threads> [T_max=1000] [time_lim_s=3600] [reps=5]
- *     stdout : n,N,n_free,gnn_bound,gnn_eval_cpu_s,subgrad_first,subgrad_best,t_star,t_star_time_s,iters_run,
+ * Usage:
+ *   bab_ccpo_rootcmp gnn     <episode> <scripted.pt> <cpu|cuda> <omp_threads> <torch_threads> <lambda_out> [reps=5]
+ *     stdout: n,N,n_free,gnn_bound,gnn_time_s,gnn_graph_s,gnn_forward_s,gnn_eval_s
+ *   bab_ccpo_rootcmp subgrad <episode> <lambda_in> <omp_threads> [T_max=1000] [time_lim_s=3600] [reps=5]
+ *     stdout: n,N,n_free,gnn_bound,gnn_eval_cpu_s,subgrad_first,subgrad_best,t_star,t_star_time_s,iters_run,
  *              subgrad_time_s,stop_reason,conv_iter,last_impr_iter,last_impr_time_s
- *     (last_impr_iter : dernière itération où la meilleure borne a strictement diminué -- si t* est censuré, dit si le
- *      sous-gradient stagnait depuis longtemps ou progressait encore à la coupure)
- *     stderr : trace "SUBGRAD_TRACE,<t>,<best_bound>,<elapsed_s>"
- * Réglage de zeta_solve (hybride SCIP, héritage) : variables CCPO_ZETA_* comme bab_ccpo.
+ *     (last_impr_iter: last iteration where the best bound strictly decreased -- if t* is censored, tells whether the
+ *      subgradient had been stagnating for a long time or was still progressing at the cutoff)
+ *     stderr: trace "SUBGRAD_TRACE,<t>,<best_bound>,<elapsed_s>"
+ * Settings of zeta_solve (SCIP hybrid, inheritance): CCPO_ZETA_* variables, as for bab_ccpo.
  */
 
 #include "gecode_bab_ccpo.hpp"
@@ -58,7 +58,7 @@ struct Inst {
     std::vector<std::vector<SigmaTriplet>> sigma;
 };
 
-// Même lecteur que main_gecode_ccpo.cpp::load_ccpo_episode (format generators/ccpo).
+// Same reader as main_gecode_ccpo.cpp::load_ccpo_episode (generators/ccpo format).
 Inst load_episode(const std::string& dir) {
     Inst in;
     std::ifstream f(dir + "/instance.txt");
@@ -83,7 +83,7 @@ Inst load_episode(const std::string& dir) {
     return in;
 }
 
-// Mêmes échelles que gecode_bab_ccpo_gnn_batched.cpp::compute_scales (= train_ccpo_gnn.py::instance_scales).
+// Same scales as gecode_bab_ccpo_gnn_batched.cpp::compute_scales (= train_ccpo_gnn.py::instance_scales).
 void compute_scales(const CCPOSharedData& d, double& c_scale, double& sigma_scale) {
     int cmax = 0;
     for (int v : d.c_int) cmax = std::max(cmax, std::abs(v));
@@ -107,7 +107,7 @@ double median(std::vector<double> v) {
 using Clock = std::chrono::steady_clock;
 double secs(Clock::time_point a) { return std::chrono::duration<double>(Clock::now() - a).count(); }
 
-// Racine : instance, données partagées, sous-problème résiduel après propagation CP, ordre des coûts.
+// Root: instance, shared data, residual subproblem after CP propagation, cost order.
 struct Root {
     Inst in;
     int min_feas = 0;
@@ -118,13 +118,13 @@ struct Root {
     ~Root() { delete space; }
 
     LagrangianEval eval(const std::vector<std::vector<double>>& lambda, const std::vector<bool>& infeas, int omp) const {
-        omp_set_num_threads(omp);   // cf. piège torch/libgomp documenté dans le driver batché
+        omp_set_num_threads(omp);   // see the torch/libgomp pitfall documented in the batched driver
         return evaluate_ccpo_lagrangian_omp(qy.res.n_free, in.N, qy.res.k_res, qy.res.Q_res, in.L, in.U, qy.res.cost_free,
                                             qy.res.Sigma_free, qy.b_res, min_feas, infeas, lambda, order, qy.res.R_ext);
     }
 };
 
-// Retourne 0 si la racine est exploitable, sinon un code d'erreur (message sur stderr).
+// Returns 0 if the root is usable, otherwise an error code (message on stderr).
 int build_root(const std::string& dir, Root& r) {
     r.in = load_episode(dir);
     const long long num = static_cast<long long>(r.in.eps_den - r.in.eps_num) * r.in.N;
@@ -178,14 +178,14 @@ int phase_gnn(int argc, char** argv) {
         if (!ev.feasible) { std::cerr << "racine prouvée infaisable par L(λ)\n"; return 2; }
         gnn_bound = r.qy.cost_fixed + ev.L;
         lambda_gnn = std::move(lambdas[0]);
-        if (k == 0) continue;   // pré-chauffage exclu
+        if (k == 0) continue;   // warm-up excluded
         t_tot.push_back(tt); t_eval.push_back(te);
         t_graph.push_back(backend.t_graph_s - g0 + backend.t_post_s - p0); t_fwd.push_back(backend.t_forward_s - f0);
     }
 
     FILE* f = std::fopen(lambda_out.c_str(), "w");
     if (!f) { std::cerr << "impossible d'écrire " << lambda_out << "\n"; return 1; }
-    std::fprintf(f, "%d %d %.17g\n", N, nf, gnn_bound);   // en-tête : N n_free borne (contrôle en phase subgrad)
+    std::fprintf(f, "%d %d %.17g\n", N, nf, gnn_bound);   // header: N n_free bound (checked in the subgrad phase)
     for (int j = 0; j < N; ++j) {
         for (int i = 0; i < nf; ++i) std::fprintf(f, i ? " %.17g" : "%.17g", lambda_gnn[j][i]);
         std::fputc('\n', f);
@@ -207,7 +207,7 @@ int phase_subgrad(int argc, char** argv) {
     if (int rc = build_root(dir, r)) return rc;
     const int N = r.in.N, nf = r.qy.res.n_free;
 
-    // λ_GNN de la phase gnn + contrôle de cohérence (même racine, même borne une fois ré-évaluée ici)
+    // λ_GNN of the gnn phase + consistency check (same root, same bound once re-evaluated here)
     std::ifstream f(lambda_in);
     int fN = -1, fnf = -1; double gnn_bound_file = NAN;
     f >> fN >> fnf >> gnn_bound_file;
@@ -224,7 +224,7 @@ int phase_subgrad(int argc, char** argv) {
         const double te = secs(e0);
         if (!ev.feasible) { std::cerr << "racine prouvée infaisable par L(λ)\n"; return 2; }
         gnn_bound = r.qy.cost_fixed + ev.L;
-        if (k > 0) t_eval.push_back(te);   // le 1er appel (caches froids) est exclu, comme le pré-chauffage de la phase gnn
+        if (k > 0) t_eval.push_back(te);   // the 1st call (cold caches) is excluded, like the warm-up of the gnn phase
     }
     if (std::abs(gnn_bound - gnn_bound_file) > 1e-6 * std::max(1.0, std::abs(gnn_bound_file)))
         std::cerr << "# ATTENTION : L(λ_GNN) ré-évaluée = " << gnn_bound << " != phase gnn " << gnn_bound_file << "\n";
@@ -250,12 +250,12 @@ int phase_subgrad(int argc, char** argv) {
             for (int j = 0; j < N && j < static_cast<int>(ev.infeasible_found.size()); ++j)
                 if (ev.infeasible_found[j]) infeas_local[j] = true;
         const double el = secs(s0);
-        if (ev.L < best_L) { best_L = ev.L; last_impr = iters; last_impr_time = el; }   // dernière amélioration STRICTE de la meilleure borne
+        if (ev.L < best_L) { best_L = ev.L; last_impr = iters; last_impr_time = el; }   // last STRICT improvement of the best bound
         const double best_bound = r.qy.cost_fixed + best_L;
         if (it == 0) sub_first = r.qy.cost_fixed + ev.L;
         std::fprintf(stderr, "SUBGRAD_TRACE,%d,%.6f,%.6f\n", iters, best_bound, el);
         if (best_bound <= gnn_bound + 1e-9) { t_star = iters; t_star_time = el; stop = "reached"; break; }
-        // Critère rel_tol de production (fenêtre glissante sur best_L) : NOTÉ mais pas appliqué (conv_iter).
+        // Production rel_tol criterion (sliding window on best_L): RECORDED but not applied (conv_iter).
         hist.push_back(best_L);
         if (conv_iter < 0 && static_cast<int>(hist.size()) > r.shared->tol_window) {
             const double old = hist[hist.size() - 1 - r.shared->tol_window];

@@ -1,14 +1,14 @@
 #pragma once
 /*
- * gnn_sd_edit_native_batched.hpp — Variante BATCHÉE de GNNSdEditNative
- * (gnn_sd_edit_native.hpp) : B nœuds B&B bornés en un seul forward GNN au
- * lieu de B appels séparés (cf. plan de batching, Étape 2d/2e).
+ * gnn_sd_edit_native_batched.hpp — BATCHED variant of GNNSdEditNative
+ * (gnn_sd_edit_native.hpp): B B&B nodes bounded in a single GNN forward
+ * instead of B separate calls.
  *
- * Fichier séparé de gnn_sd_edit_native.hpp/.cpp — AUCUNE modification du
- * backend de production (même choix de duplication que le repo pratique déjà
- * entre variantes homogène/sd_edit, cf. commentaire de gnn_sd_edit_native.hpp).
- * pImpl : ce header ne dépend pas de <torch/script.h> (inclus seulement dans
- * le .cpp), même raison que GNNSdEditNative.
+ * Separate file from gnn_sd_edit_native.hpp/.cpp — NO change to the
+ * single-node backend (same duplication choice as already made in the repository
+ * between variants, see the comment in gnn_sd_edit_native.hpp).
+ * pImpl: this header does not depend on <torch/script.h> (only included in
+ * the .cpp), same reason as GNNSdEditNative.
  */
 
 #include "gnn_bound_backend_batch.hpp"
@@ -21,12 +21,12 @@
 
 class GNNSdEditNativeBatched : public GNNBoundBackendBatch {
 public:
-    // use_surrogate_zeta : ζ_i (résolu APRÈS la prédiction λ du GNN, pour
-    // calculer L1(λ)) via MkpBnBSurr (borne agrégée, bnb_solver.cpp) au
-    // lieu de MkpBnB (min de m relaxations séparées, historique). Même valeur
-    // ζ_i exacte dans les deux cas — validé ×2.25 plus rapide dans le B&B
-    // SLD séquentiel équivalent (gecode_bab.hpp). Défaut false = comportement
-    // historique inchangé.
+    // use_surrogate_zeta: ζ_i (solved AFTER the λ prediction of the GNN, to
+    // compute L1(λ)) through MkpBnBSurr (aggregated bound, bnb_solver.cpp)
+    // instead of MkpBnB (min of m separate relaxations, historical). Same exact
+    // ζ_i value in both cases — validated ×2.25 faster in the equivalent sequential
+    // SLD B&B (gecode_bab.hpp). Default false = historical behavior
+    // unchanged.
     GNNSdEditNativeBatched(const std::string& checkpoint_path, const std::string& device,
                            int n, int m, int N, double epsilon,
                            const Vec1d& c, const Vec1d& p, const Vec3d& A, const Vec2d& b,

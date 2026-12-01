@@ -1,12 +1,12 @@
 /*
  * mkp_problem.cpp — MKPProblem: solve_theta (greedy) + solve_zeta (CP-SAT).
  *
- * solve_zeta résout le sous-problème multi-dimensionnel 0-1 knapsack exactement
- * via OR-Tools CP-SAT. Les coefficients float sont convertis en int64 avec
- * SCALE = 1000 (3 décimales de précision). Pas de contrainte Big-M : les
- * contraintes de capacité sont posées directement.
+ * solve_zeta solves the multidimensional 0-1 knapsack subproblem exactly
+ * with OR-Tools CP-SAT. The float coefficients are converted to int64 with
+ * SCALE = 1000 (3 decimals of precision). No Big-M constraint: the
+ * capacity constraints are posted directly.
  *
- * Dépendance : brew install or-tools  →  find_package(ortools CONFIG REQUIRED)
+ * Dependency: OR-Tools  →  find_package(ortools CONFIG REQUIRED)
  */
 
 #include "mkp_problem.hpp"
@@ -48,8 +48,8 @@ std::pair<double, Vec1d> MKPProblem::solve_zeta(int i, const Vec1d& cost) const
     const Vec2d& Ai = A_[i];
     const Vec1d& bi = b_[i];
 
-    // Float → int64 : SCALE = 1000 préserve 3 décimales.
-    // Si les coefficients A et b sont des entiers, le résultat est exact.
+    // Float → int64: SCALE = 1000 preserves 3 decimals.
+    // If the coefficients A and b are integers, the result is exact.
     constexpr int64_t SCALE = 1000;
 
     sat::CpModelBuilder model;
@@ -59,12 +59,12 @@ std::pair<double, Vec1d> MKPProblem::solve_zeta(int i, const Vec1d& cost) const
     for (int k = 0; k < n_; ++k)
         x[k] = model.NewBoolVar();
 
-    // Contraintes de capacité : ∑_k A[i][j][k] * x_k ≤ b[i][j],  ∀ j = 0..m-1
+    // Capacity constraints: ∑_k A[i][j][k] * x_k ≤ b[i][j],  ∀ j = 0..m-1
     for (int j = 0; j < m_; ++j) {
         std::vector<int64_t> w(n_);
         for (int k = 0; k < n_; ++k)
             w[k] = static_cast<int64_t>(std::llround(Ai[j][k] * SCALE));
-        // floor sur la capacité : conservatif, garantit la faisabilité originale
+        // floor on the capacity: conservative, guarantees the original feasibility
         int64_t cap = static_cast<int64_t>(std::floor(bi[j] * SCALE));
         model.AddLinearConstraint(
             sat::LinearExpr::WeightedSum(x, w),
@@ -78,7 +78,7 @@ std::pair<double, Vec1d> MKPProblem::solve_zeta(int i, const Vec1d& cost) const
         profits[k] = static_cast<int64_t>(std::llround(cost[k] * SCALE));
     model.Maximize(sat::LinearExpr::WeightedSum(x, profits));
 
-    // Résolution — mono-thread, silencieux (sous-problème appelé N fois)
+    // Solve — single-threaded, silent (subproblem called N times)
     sat::SatParameters params;
     params.set_log_search_progress(false);
     params.set_num_workers(1);
@@ -96,8 +96,8 @@ std::pair<double, Vec1d> MKPProblem::solve_zeta(int i, const Vec1d& cost) const
             }
         }
     }
-    // Si INFEASIBLE (ne devrait pas arriver : x=0 toujours faisable),
-    // on retourne la solution nulle par défaut.
+    // If INFEASIBLE (should not happen: x=0 is always feasible),
+    // the zero solution is returned by default.
 
     return {val, std::move(x_out)};
 }

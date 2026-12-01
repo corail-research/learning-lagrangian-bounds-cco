@@ -1,15 +1,15 @@
 #!/bin/bash
-# gnn/mkp/run_train_sld.sh — Entraînement du GNN SLD (graphe sd_edit) sur
-# ~10 000 graphes n=10/20, N=20/50/100 (data/train_base_s10, cf. collect/mkp/run_collect_mkp.sh).
-# Valeurs par défaut = réglages du modèle de l'article
+# gnn/mkp/run_train_sld.sh — Training of the SLD GNN (sd_edit graph) on
+# ~10 000 graphs n=10/20, N=20/50/100 (data/train_base_s10, see collect/mkp/run_collect_mkp.sh).
+# Default values = settings of the model of the paper
 # (models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt).
-# Reprise automatique depuis le dernier checkpoint si le job est coupé.
+# Automatic restart from the last checkpoint if the job is interrupted.
 #
-# Écrit pour Rorqual (requêtes SLURM par cœur, --gres=gpu:h100:1), où le modèle de l'article
-# a été entraîné ; sur Trillium, utiliser --gpus-per-node=1.
-# Soumettre depuis la racine du dépôt (adapter --account au cluster) :
+# Written for Rorqual (per-core SLURM requests, --gres=gpu:h100:1), where the model of the paper
+# was trained; on Trillium, use --gpus-per-node=1.
+# Submit from the repository root (adapt --account to the cluster):
 #   sbatch gnn/mkp/run_train_sld.sh
-# Surcharger des paramètres :
+# Override parameters:
 #   sbatch --export=ALL,N_EPOCHS=200,DEPTH_W0=2.0 gnn/mkp/run_train_sld.sh
 
 # ── Ressources SLURM ──────────────────────────────────────────────────────────
@@ -24,7 +24,7 @@
 
 set -euo pipefail
 
-# ── Paramètres ────────────────────────────────────────────────────────────────
+# ── Parameters ────────────────────────────────────────────────────────────────
 N_EPOCHS="${N_EPOCHS:-500}"
 BATCH_SIZE="${BATCH_SIZE:-32}"
 LR="${LR:-3e-4}"
@@ -35,47 +35,47 @@ WEIGHT_DECAY="${WEIGHT_DECAY:-0.0}"
 SEED="${SEED:-42}"
 
 # Dataset — n=10/20, N=20/50/100 (data/train_base_s10)
-TARGET_GRAPHS="${TARGET_GRAPHS:-10000}"    # ~1667/combo réparti également sur les 6 (n,N)
+TARGET_GRAPHS="${TARGET_GRAPHS:-10000}"    # ~1667/combo spread evenly over the 6 (n,N)
 ROOT_FRAC="${ROOT_FRAC:-0.05}"
 RESERVOIR_K="${RESERVOIR_K:-2}"
 N_SCENS="${N_SCENS:-20 50 100}"
 N_LIST="${N_LIST:-10 20}"
 
-# Architecture (tête h_item_k+h_scen_i+g_pool, cf. train_SLD_sd_edit.py::GNN)
+# Architecture (head h_item_k+h_scen_i+g_pool, see train_SLD_sd_edit.py::GNN)
 USE_MAX_POOL="${USE_MAX_POOL:-1}"
-# Scheduler LR :
-#   LR_WARMUP_EP>0  → LinearWarmup+CosineDecay (recommandé, pas de restarts)
+# LR scheduler:
+#   LR_WARMUP_EP>0  → LinearWarmup+CosineDecay (recommended, no restarts)
 #   LR_T0>0         → CosineAnnealingWarmRestarts T_0
-#   sinon           → CosineAnnealingLR
+#   otherwise       → CosineAnnealingLR
 LR_WARMUP_EP="${LR_WARMUP_EP:-10}"
 LR_T0="${LR_T0:-0}"
 LR_T_MULT="${LR_T_MULT:-1}"
 NO_SCHEDULER="${NO_SCHEDULER:-0}"
-# Centrage des λ sur les scénarios (élimine dérive de jauge) : 1 = activé
+# Centering of λ over the scenarios (removes gauge drift): 1 = enabled
 CENTER_LAM="${CENTER_LAM:-1}"
 
-# Pondération depth
+# Depth weighting
 DEPTH_W0="${DEPTH_W0:-1.0}"
 ALPHA_L2="${ALPHA_L2:-0.0}"
 
-# Warmup supervisé — n<=20 (couvre n=10 ET n=20, cf. warmup_max_n)
+# Supervised warm-up — n<=20 (covers n=10 AND n=20, see warmup_max_n)
 N_WARMUP="${N_WARMUP:-10}"
 WARMUP_LR="${WARMUP_LR:-1e-3}"
 WARMUP_T="${WARMUP_T:-50}"
 WARMUP_MAX_N="${WARMUP_MAX_N:-20}"
 
-# Éval set stratifié par depth (comparable à loss_train)
+# Eval set stratified by depth (comparable to loss_train)
 EVAL_MIXED="${EVAL_MIXED:-1}"
 
-# Figure qualité GNN vs sous-gradient (en fin d'entraînement)
+# GNN vs subgradient quality figure (at the end of training)
 SKIP_QUALITY="${SKIP_QUALITY:-0}"
 QUALITY_T="${QUALITY_T:-100}"
 QUALITY_MAX_N="${QUALITY_MAX_N:-20}"
 
-# Baseline sous-gradient pour pct_vs_sg durant l'éval (itérations par graphe)
+# Subgradient baseline for pct_vs_sg during eval (iterations per graph)
 EVAL_SG_T="${EVAL_SG_T:-50}"
 
-# Évaluation & infra — EVAL_EVERY=10 : log la généralisation par n tous les 10 epochs
+# Evaluation & infra — EVAL_EVERY=10: logs the generalization per n every 10 epochs
 EVAL_EVERY="${EVAL_EVERY:-10}"
 EVAL_SAMPLE="${EVAL_SAMPLE:-400}"
 KEEP_CKPTS="${KEEP_CKPTS:-3}"
@@ -83,7 +83,7 @@ NUM_WORKERS="${NUM_WORKERS:-4}"
 RUN_TAG="${RUN_TAG:-v1_sdedit_500ep}"
 
 # ── Chemins ───────────────────────────────────────────────────────────────────
-REPO="${SLURM_SUBMIT_DIR:-$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )}"   # soumettre depuis la racine du dépôt
+REPO="${SLURM_SUBMIT_DIR:-$( cd "$( dirname "${BASH_SOURCE[0]}" )/../.." && pwd )}"   # submit from the repository root
 VENV_PATH="${VENV_PATH:-$HOME/venvs/cccp}"   # cf. README, « Environment »
 OUT_DIR="${OUT_DIR:-$REPO/runs/mkp_sld}"
 
@@ -115,8 +115,8 @@ export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-6}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-6}"
 export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK:-6}"
 
-# ── Données → SLURM_TMPDIR ────────────────────────────────────────────────────
-# train_base_s10 : un fichier d'instances et un fichier de nœuds par (n, N).
+# ── Data → SLURM_TMPDIR ───────────────────────────────────────────────────────
+# train_base_s10: one instance file and one node file per (n, N).
 echo ""
 echo "=== Copie des données vers SLURM_TMPDIR ==="
 DATA_LOCAL="${SLURM_TMPDIR:-/tmp}/data"

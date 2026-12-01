@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
 """
-extract_time_vs_tstar.py — MKP, borne SLD : pour chaque (n, N), nombre d'itérations de sous-gradient t* nécessaire
-pour battre la borne GNN root-only, et comparaison du temps d'inférence GNN au temps d'exécution de ces t* itérations.
+extract_time_vs_tstar.py — MKP, SLD bound: for each (n, N), number of subgradient iterations t* needed
+to beat the root-only GNN bound, and comparison of the GNN inference time with the run time of these t* iterations.
 
-Sources :
-  - t*, censure, t_max : results_gnn_vs_subgrad_detail.csv (parse_gnn_vs_subgrad.py).
-  - temps GNN : logs gnn_root_<tag>.log, ligne de profondeur 1 du tableau « utilité de la borne par profondeur » (ms/nœud) =
-    durée d'UN appel de borne GNN à la racine (construction du graphe + forward + évaluation de L(λ)), pré-chauffage TorchScript
-    exclu. (« Temps borne root » n'est pas exploitable dans ces logs : imprimé en std::fixed à 1 décimale -> « 0.0 s ».)
-    Le forward seul est aussi relevé (« Inférence pure (forward) », cumulé sur les 2 appels de profondeur 1 -> /2).
-  - temps sous-gradient : logs subgrad_<tag>.stdout.log, « Temps borne root » = durée du cold start racine (dernier enfant direct,
-    même bloc que la trace retenue pour t*) :
-      * n=20..30 (run_gnn_vs_subgrad_multi_n.sh, arrêt anticipé GNN_COMPARE_BOUND) : exactement t* itérations
-        (t_max = t* si résolu ; si censuré, t_max = 300 itérations -> temps minorant) ;
-      * n=15 (run_gnn_vs_subgrad_n15.sh, trace complète jusqu'à convergence, t_max itérations) : temps(t*) = temps racine * t*/t_max
-        (coût par itération supposé constant).
-  Dossiers de logs : $SCRATCH/test_paper_mkp/gnn_vs_subgrad_{n15,multin}/logs (OUT_DIR des scripts de lancement),
-  modifiables par LOGS_N15 / LOGS_MULTIN. Les logs de la campagne de l'article portent l'ancien nom de formulation
-  (v1ld = sld) : les deux sont acceptés.
+Sources:
+  - t*, censoring, t_max: results_gnn_vs_subgrad_detail.csv (parse_gnn_vs_subgrad.py).
+  - GNN time: logs gnn_root_<tag>.log, depth-1 line of the table « utilité de la borne par profondeur » (ms/node) =
+    duration of ONE GNN bound call at the root (graph construction + forward + evaluation of L(λ)), TorchScript warm-up
+    excluded. (« Temps borne root » cannot be used in these logs: printed with std::fixed and 1 decimal -> « 0.0 s ».)
+    The forward alone is also read (« Inférence pure (forward) », cumulated over the 2 calls at depth 1 -> /2).
+  - subgradient time: logs subgrad_<tag>.stdout.log, « Temps borne root » = duration of the root cold start (last direct child,
+    same block as the trace kept for t*):
+      * n=20..30 (run_gnn_vs_subgrad_multi_n.sh, early stop GNN_COMPARE_BOUND): exactly t* iterations
+        (t_max = t* if resolved; if censored, t_max = 300 iterations -> lower-bound time);
+      * n=15 (run_gnn_vs_subgrad_n15.sh, full trace until convergence, t_max iterations): time(t*) = root time * t*/t_max
+        (cost per iteration assumed constant).
+  Log folders: $SCRATCH/test_paper_mkp/gnn_vs_subgrad_{n15,multin}/logs (OUT_DIR of the launch scripts),
+  can be changed through LOGS_N15 / LOGS_MULTIN. The logs of the campaign of the paper carry the old formulation name
+  (v1ld = sld): both are accepted.
 
-Sorties : latex_data/time_vs_tstar_detail.csv (par instance) et latex_data/time_vs_tstar_sld.csv (médianes par (n, N), pgfplots).
-Médianes avec censure à droite : un censuré compte comme +inf ; si la médiane tombe sur un censuré, elle est rapportée comme minorant
-(colonne *_lb = 1). Usage : python3 extract_time_vs_tstar.py
+Outputs: latex_data/time_vs_tstar_detail.csv (per instance) and latex_data/time_vs_tstar_sld.csv (medians per (n, N), pgfplots).
+Medians with right censoring: a censored run counts as +inf; if the median falls on a censored run, it is reported as a lower bound
+(column *_lb = 1). Usage: python3 extract_time_vs_tstar.py
 """
 import csv
 import math
@@ -51,11 +51,11 @@ def find(path_glob_dir, names):
 
 
 def median_censored(vals):
-    """vals : liste de (valeur, censuré). Renvoie (médiane, minorant?)."""
-    s = sorted(vals, key=lambda x: (x[1], x[0]))   # censurés (+inf) en fin
+    """vals: list of (value, censored). Returns (median, lower bound?)."""
+    s = sorted(vals, key=lambda x: (x[1], x[0]))   # censored runs (+inf) at the end
     k = len(s)
     lo, hi = s[(k - 1) // 2], s[k // 2]
-    if hi[1]:   # la médiane touche un censuré -> minorant (valeur finie du censuré = itérations/temps déjà exécutés)
+    if hi[1]:   # the median hits a censored run -> lower bound (finite value of the censored run = iterations/time already run)
         return (statistics.median([lo[0], hi[0]]) if not lo[1] else lo[0]), 1
     return statistics.median([lo[0], hi[0]]), 0
 

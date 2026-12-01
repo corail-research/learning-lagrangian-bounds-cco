@@ -1,24 +1,24 @@
 /*
- * gnn_dld_sd_edit_native_batched.cpp — Implémentation (cf.
- * gnn_dld_sd_edit_native_batched.hpp). Port MOT POUR MOT (mêmes formules,
- * même ordre d'opérations autant que possible) de
+ * gnn_dld_sd_edit_native_batched.cpp — Implementation (see
+ * gnn_dld_sd_edit_native_batched.hpp). WORD-FOR-WORD port (same formulas,
+ * same order of operations as far as possible) of
  * gnn/mkp/train_DLD_sd_edit.py::build_graph/GNN.forward/lagrangian_dld,
- * en suivant la structure de gnn_sd_edit_native_batched.cpp (SLD) — cf.
- * docstring de ce dernier pour la logique générale de séparation
- * features/arêtes et le cache par active_x.
+ * following the structure of gnn_sd_edit_native_batched.cpp (SLD) — see
+ * the docstring of the latter for the general logic of separating
+ * features/edges and the cache per active_x.
  *
- * Différences avec SLD (au-delà de la 3e dimension j) :
- *   - node_dim = 6 fixe (pas 7*m+5) : A_g brut EST une feature de nœud
- *     directement (pas aplati/agrégé), donc n'a PAS besoin d'être recalculé
- *     depuis A_flat comme les colonnes f_A de SLD — juste indexé.
- *   - 3 types d'arêtes (item clique + contrainte étoile@j=0 + scénario
- *     étoile@i=0) au lieu de 2 (item clique + scénario étoile) — cf.
- *     build_graph, lignes 264-310 de train_DLD_sd_edit.py.
- *   - lagrangian_dld centre Λ_sum PAR SCÉNARIO (Lambda_sum_i, pas une
- *     somme globale) — cf. PREUVE_DLD_centrage_par_scenario.md.
- *   - ζ_{i,j} résolu par solve_zeta_batch avec N_z*m sous-problèmes
- *     indépendants (au lieu de N_z) — même fonction C++ que SLD, seule la
- *     taille du batch passé change (aucune modification de bnb_solver.cpp).
+ * Differences with SLD (beyond the 3rd dimension j):
+ *   - node_dim = 6 fixed (not 7*m+5): the raw A_g IS a node feature
+ *     directly (not flattened/aggregated), so it does NOT need to be recomputed
+ *     from A_flat like the f_A columns of SLD — just indexed.
+ *   - 3 edge types (item clique + constraint star@j=0 + scenario
+ *     star@i=0) instead of 2 (item clique + scenario star) — see
+ *     build_graph in train_DLD_sd_edit.py.
+ *   - lagrangian_dld centers Λ_sum PER SCENARIO (Lambda_sum_i, not a
+ *     global sum).
+ *   - ζ_{i,j} solved by solve_zeta_batch with N_z*m independent
+ *     subproblems (instead of N_z) — same C++ function as SLD, only the
+ *     size of the batch passed changes (no change to bnb_solver.cpp).
  */
 
 #include "gnn_dld_sd_edit_native_batched.hpp"
@@ -45,23 +45,23 @@ extern "C" void solve_zeta_batch_surrogate(int N_z, int m, int n_g, const double
 
 namespace {
 
-// ── Quantités active_x-invariantes (ne dépendent QUE de l'ensemble des items
-// libres, jamais de b_res/curr_cost) — cf. doc ActiveXInvariant de
-// gnn_sd_edit_native_batched.cpp pour la justification du cache et
-// l'avertissement sur la clé (ensemble EXACT, pas n_g/depth seul). ─────────
+// ── active_x-invariant quantities (depend ONLY on the set of free
+// items, never on b_res/curr_cost) — see the doc of ActiveXInvariant in
+// gnn_sd_edit_native_batched.cpp for the justification of the cache and
+// the warning about the key (EXACT set, not n_g/depth alone). ───────────────
 struct ActiveXInvariant {
     std::vector<int> active_x;
     Vec1d c_g;               // (n_g,)
-    Vec3d A_g;                // (N_z, m, n_g) — poids BRUTS, feature de nœud directe (pas de division ici)
+    Vec3d A_g;                // (N_z, m, n_g) — RAW weights, direct node feature (no division here)
     double c_g_sum;
-    Vec3d dantzig_rank;       // (N_z, m, n_g) ∈ [0,1] — ne dépend que de c_g/A_g, jamais de b_res/curr_cost
+    Vec3d dantzig_rank;       // (N_z, m, n_g) ∈ [0,1] — only depends on c_g/A_g, never on b_res/curr_cost
 };
 
 ActiveXInvariant compute_active_x_invariant(
     int m, int N, const Vec1d& c, const Vec3d& A, const std::vector<int8_t>& x_mask)
 {
     const int n = static_cast<int>(x_mask.size());
-    const int N_z = N;   // cf. avertissement de header : z toujours entièrement libre ici
+    const int N_z = N;   // see the header warning: z always fully free here
     ActiveXInvariant inv;
 
     for (int k = 0; k < n; ++k) if (x_mask[k] == 2) inv.active_x.push_back(k);
@@ -77,8 +77,8 @@ ActiveXInvariant compute_active_x_invariant(
             for (int kf = 0; kf < n_g; ++kf)
                 inv.A_g[i][j][kf] = A[i][j][inv.active_x[kf]];
 
-    // Rang Dantzig normalisé : position de k dans le classement décroissant
-    // d'efficacité c_k/A_ijk au sein du couple (i,j) — cf. build_graph.py:248-253.
+    // Normalized Dantzig rank: position of k in the ranking by decreasing
+    // efficiency c_k/A_ijk within the pair (i,j) — see build_graph.
     inv.dantzig_rank.assign(N_z, Vec2d(m, Vec1d(n_g)));
     double rank_norm = std::max(n_g - 1, 1);
     for (int i = 0; i < N_z; ++i)
@@ -93,10 +93,10 @@ ActiveXInvariant compute_active_x_invariant(
     return inv;
 }
 
-// ── Features seules (sans arêtes) — port de build_graph (lignes 214-259 de
-// train_DLD_sd_edit.py). node_dim = 6 fixe (cf. docstring de fichier). ────
+// ── Features only (without edges) — port of build_graph
+// (train_DLD_sd_edit.py). node_dim = 6 fixed (see the file docstring). ────
 struct BuiltFeatures {
-    std::vector<float> X_flat;   // (N_z*m*n_g, 6), row-major, ordre (i,j,k) avec k le plus rapide
+    std::vector<float> X_flat;   // (N_z*m*n_g, 6), row-major, order (i,j,k) with k the fastest
     std::vector<float> ctx;      // (9,)
     Vec3d A_g; Vec2d b_res_g; Vec1d c_g;
     int n_g, m, N_z, N, n_fixed_z1, node_dim;
@@ -115,7 +115,7 @@ BuiltFeatures build_features_cpp(int n, int m, int N, const ActiveXInvariant& in
 
     double c_scale = std::max(curr_cost + inv.c_g_sum, 1.0);
 
-    // f_cap[i][j] = b_res[i][j] / b[i][j] — ne dépend pas de k, broadcast
+    // f_cap[i][j] = b_res[i][j] / b[i][j] — does not depend on k, broadcast
     Vec2d f_cap(N_z, Vec1d(m));
     double tightest = 1e300;
     for (int i = 0; i < N_z; ++i)
@@ -164,14 +164,14 @@ BuiltFeatures build_features_cpp(int n, int m, int N, const ActiveXInvariant& in
     return f;
 }
 
-// ── Arêtes DLD (item clique + contrainte étoile@j=0 + scénario étoile@i=0)
-// — port de build_graph, lignes 264-310. Ne dépend que de (n_g, m, N_z) —
-// appelée une seule fois par n_g distinct (cache Impl::edge_cache), comme SLD. ─
+// ── DLD edges (item clique + constraint star@j=0 + scenario star@i=0)
+// — port of build_graph. Only depends on (n_g, m, N_z) —
+// called only once per distinct n_g (cache Impl::edge_cache), as for SLD. ─
 void build_edges_dld_cpp(int n_g, int m, int N_z, torch::Tensor& edge_index, torch::Tensor& edge_weight)
 {
     std::vector<int64_t> src, dst; std::vector<float> ew;
 
-    // 1. Item varie (i,j fixés) : clique complète par (i,j), poids 1/n_g.
+    // 1. Item varies (i,j fixed): complete clique per (i,j), weight 1/n_g.
     for (int i = 0; i < N_z; ++i) {
         for (int j = 0; j < m; ++j) {
             int64_t base = (static_cast<int64_t>(i) * m + j) * n_g;
@@ -184,7 +184,7 @@ void build_edges_dld_cpp(int n_g, int m, int N_z, torch::Tensor& edge_index, tor
         }
     }
 
-    // 2. Contrainte varie (i,k fixés) : étoile ancrée à j=0, poids 1.
+    // 2. Constraint varies (i,k fixed): star centered at j=0, weight 1.
     if (m > 1) {
         for (int i = 0; i < N_z; ++i) {
             for (int k = 0; k < n_g; ++k) {
@@ -198,7 +198,7 @@ void build_edges_dld_cpp(int n_g, int m, int N_z, torch::Tensor& edge_index, tor
         }
     }
 
-    // 3. Scénario varie (j,k fixés) : étoile ancrée à i=0, poids 1.
+    // 3. Scenario varies (j,k fixed): star centered at i=0, weight 1.
     if (N_z > 1) {
         for (int j = 0; j < m; ++j) {
             for (int k = 0; k < n_g; ++k) {
@@ -218,8 +218,8 @@ void build_edges_dld_cpp(int n_g, int m, int N_z, torch::Tensor& edge_index, tor
     edge_weight = torch::from_blob(ew.data(), {(int64_t)ew.size()}, torch::kFloat32).clone();
 }
 
-// ── lagrangian_dld (port de train_DLD_sd_edit.py:720-804) — topologie-
-// agnostique, ne lit que A_g/b_res_g/c_g/lam. ───────────────────────────────
+// ── lagrangian_dld (port of train_DLD_sd_edit.py) — topology
+// agnostic, only reads A_g/b_res_g/c_g/lam. ─────────────────────────────────
 double lagrangian_dld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2d& b_res_g,
                              const Vec1d& c_g, int N_z, int m, int n_g, int N, int n_fixed_z1,
                              double epsilon, bool use_surrogate_zeta)
@@ -230,9 +230,9 @@ double lagrangian_dld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2
     double inv_m  = 1.0 / m;
     double p_ij   = p_unif * inv_m;
 
-    // Λ_sum_i[i][k] = Σ_j λ[i,j,k] — PAR SCÉNARIO (PAS une somme globale sur
-    // i,j — cf. PREUVE_DLD_centrage_par_scenario.md, docstring de
-    // lagrangian_dld en Python).
+    // Λ_sum_i[i][k] = Σ_j λ[i,j,k] — PER SCENARIO (NOT a global sum over
+    // i,j — see the docstring of
+    // lagrangian_dld in Python).
     Vec2d Lambda_sum_i(N_z, Vec1d(n_g, 0.0));
     for (int i = 0; i < N_z; ++i)
         for (int j = 0; j < m; ++j)
@@ -246,12 +246,12 @@ double lagrangian_dld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2
             for (int k = 0; k < n_g; ++k)
                 cost[i][j][k] = c_g[k] + lam_acc[i][j][k] / p_ij - Lambda_sum_i[i][k] / p_unif;
 
-    // ζ_{i,j} : N_z*m sous-problèmes indépendants, n_g items — MÊME fonction
-    // C++ batchée que SLD (solve_zeta_batch), juste un batch de taille N_z*m
-    // au lieu de N_z (aucune modification de bnb_solver.cpp).
+    // ζ_{i,j}: N_z*m independent subproblems, n_g items — SAME batched C++
+    // function as SLD (solve_zeta_batch), just a batch of size N_z*m
+    // instead of N_z (no change to bnb_solver.cpp).
     const int NM = N_z * m;
     std::vector<double> cost_flat(static_cast<size_t>(NM) * n_g);
-    std::vector<double> A_flat(static_cast<size_t>(NM) * n_g);   // 1 "contrainte" par sous-problème
+    std::vector<double> A_flat(static_cast<size_t>(NM) * n_g);   // 1 "constraint" per subproblem
     std::vector<double> b_flat(static_cast<size_t>(NM));
     for (int i = 0; i < N_z; ++i) {
         for (int j = 0; j < m; ++j) {
@@ -264,10 +264,10 @@ double lagrangian_dld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2
         }
     }
     std::vector<double> x_zeta(static_cast<size_t>(NM) * n_g, 0.0);
-    // solve_zeta_batch(N_z, m, n_g, ...) attend un batch de N_z*m sous-problèmes
-    // À UNE SEULE CONTRAINTE : on l'appelle avec "N_z"=NM et "m"=1 pour que sa
-    // boucle interne (N_z*m appels à un knapsack 1D, cf. bnb_solver.cpp) traite
-    // exactement NM sous-problèmes 1D — signature inchangée, juste réinterprétée.
+    // solve_zeta_batch(N_z, m, n_g, ...) expects a batch of N_z*m subproblems
+    // WITH A SINGLE CONSTRAINT: it is called with "N_z"=NM and "m"=1 so that its
+    // inner loop (N_z*m calls to a 1D knapsack, see bnb_solver.cpp) processes
+    // exactly NM 1D subproblems — signature unchanged, just reinterpreted.
     if (use_surrogate_zeta)
         solve_zeta_batch_surrogate(NM, 1, n_g, cost_flat.data(), A_flat.data(), b_flat.data(), x_zeta.data());
     else
@@ -291,7 +291,7 @@ double lagrangian_dld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2
         Delta[i] = delta_sum / m;
     }
 
-    // Sélection gloutonne y* (scénarios "satisfaits"), triée par Δ croissant.
+    // Greedy selection y* ("satisfied" scenarios), sorted by increasing Δ.
     double required_prob = std::max(0.0, (1.0 - epsilon) - n_fixed_z1 * p_unif);
     std::vector<int> order(N_z); std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&](int a, int b2) { return Delta[a] < Delta[b2]; });
@@ -305,8 +305,8 @@ double lagrangian_dld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2
         if (cumprob >= required_prob - 1e-9) break;
     }
 
-    // L1_theta = p_ij * Σ_{i,j} theta_lam[i,j] ; val_lam = Σ_{i,j} p_unif*inv_m*y*[i]*delta_lam[i,j]
-    // (theta_lam/delta_lam = mêmes theta/zeta que ci-dessus, cost déjà en jeu de λ courant)
+    // L1_theta = p_ij * Σ_{i,j} theta_lam[i,j]; val_lam = Σ_{i,j} p_unif*inv_m*y*[i]*delta_lam[i,j]
+    // (theta_lam/delta_lam = same theta/zeta as above, cost already at the current λ)
     double L1_theta = 0.0, val_lam = 0.0;
     for (int i = 0; i < N_z; ++i) {
         for (int j = 0; j < m; ++j) {
@@ -328,8 +328,8 @@ struct GNNDLDSdEditNativeBatched::Impl {
     torch::Device device{torch::kCPU};
     torch::jit::script::Module module;
 
-    // Cache d'arêtes par n_g (m et N_z fixes pour la durée de vie de l'objet) —
-    // cf. doc Impl::edge_cache de gnn_sd_edit_native_batched.cpp.
+    // Edge cache per n_g (m and N_z fixed for the lifetime of the object) —
+    // see the doc of Impl::edge_cache in gnn_sd_edit_native_batched.cpp.
     std::unordered_map<int, std::pair<torch::Tensor, torch::Tensor>> edge_cache;
 
     std::unordered_map<std::string, ActiveXInvariant> active_x_cache;
@@ -446,18 +446,18 @@ void GNNDLDSdEditNativeBatched::query_batch(
 
     auto t1 = Clock::now();
 
-    // ── Micro-batching interne ──────────────────────────────────
-    // DLD a un graphe O(N_z*m) nœuds / O(N_z*m*n_g²) arêtes (contre O(N_z)/
-    // O(N_z*n_g²) pour SLD, cf. build_edges_dld_cpp) — un seul forward() à
-    // B=K=64 sature/dépasse la VRAM (OOM confirmé jusqu'à 140Go sur H200 pour
-    // n=25/N=1000). Découper B en sous-lots de MAX_SUBBATCH est NUMÉRIQUEMENT
-    // EXACT (pas une approximation) : le graphe est block-diagonal (offsets =
-    // bIdx*V, aucune arête entre membres du batch) et le modèle n'utilise que
-    // des LayerNorm (par nœud, aucune statistique inter-batch — vérifié dans
-    // gnn_dld_sd_edit_scriptable_batched.py, pas de BatchNorm). B externe
-    // (taille du bucket K, cf. gecode_bab_dld_gnn_batched.cpp) reste
-    // inchangé — seul le nombre d'appels forward() GPU change, donc les
-    // statistiques de bucketing/flush restent comparables à SLD.
+    // ── Internal micro-batching ─────────────────────────────────
+    // DLD has a graph with O(N_z*m) nodes / O(N_z*m*n_g²) edges (versus O(N_z)/
+    // O(N_z*n_g²) for SLD, see build_edges_dld_cpp) — a single forward() at
+    // B=K=64 saturates/exceeds the VRAM (OOM observed up to 140 GB on H200 for
+    // n=25/N=1000). Splitting B into sub-batches of MAX_SUBBATCH is NUMERICALLY
+    // EXACT (not an approximation): the graph is block-diagonal (offsets =
+    // bIdx*V, no edge between batch members) and the model only uses
+    // LayerNorms (per node, no inter-batch statistic — checked in
+    // gnn_dld_sd_edit_scriptable_batched.py, no BatchNorm). The external B
+    // (bucket size K, see gecode_bab_dld_gnn_batched.cpp) stays
+    // unchanged — only the number of GPU forward() calls changes, so the
+    // bucketing/flush statistics remain comparable to SLD.
     constexpr int MAX_SUBBATCH = 8;
 
     ub_relative_out.assign(B, 0.0);

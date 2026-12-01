@@ -1,21 +1,21 @@
-// ccpo_presolve_exact.hpp — presolve CCPO EXACT et CERTIFIÉ.
+// ccpo_presolve_exact.hpp — EXACT and CERTIFIED CCPO presolve.
 //
-// Port C++ ligne à ligne de gnn/ccpo/presolve_box_exact.py::box_min_certified (validé sur 3000 cas
-// aléatoires contre l'énumération des 3^n ensembles actifs, et sur 3,74 M scénarios de collect_campaign_v2).
+// Line-by-line C++ port of gnn/ccpo/presolve_box_exact.py::box_min_certified (validated on 3000 random
+// cases against the enumeration of the 3^n active sets, and on 3.74 M scenarios of the training collection).
 //
-// Problème (relaxation boîte d'un scénario) : v* = min q'Σq  s.c.  Σq = Q, 0 <= q <= U.
-// Remplace presolve_min_variance_box (ccpo_sld.hpp), dont l'ensemble actif ne relâche jamais une variable
-// fixée et peut SURESTIMER v* (scénarios satisfaisables écartés à tort).
+// Problem (box relaxation of one scenario): v* = min q'Σq  s.t.  Σq = Q, 0 <= q <= U.
+// Replaces presolve_min_variance_box (ccpo_sld.hpp), whose active set never releases a fixed
+// variable and can OVERESTIMATE v* (satisfiable scenarios wrongly discarded).
 //
-//  1. Ensemble actif primal standard : un blocage par pas, relâchement du multiplicateur le plus négatif,
-//     arrêt sur KKT -> optimum exact (QP strictement convexe).
-//  2. Valeur renvoyée = valeur DUALE d(μ,α,β) = μQ - UΣβ - ¼ w'Σ⁻¹w (w = μ1+α-β, α,β >= 0) :
-//     dualité faible => d <= v* pour TOUT μ et α,β >= 0, donc aucune surestimation possible, même si
-//     l'étape 1 s'arrête trop tôt ; d = v* à l'optimum.
-//  Si Σ (ou un bloc) n'est pas numériquement définie positive : borne = -inf (scénario jamais écarté : prudent).
+//  1. Standard primal active set: one blocking constraint per step, release of the most negative multiplier,
+//     stop on KKT -> exact optimum (strictly convex QP).
+//  2. Returned value = DUAL value d(μ,α,β) = μQ - UΣβ - ¼ w'Σ⁻¹w (w = μ1+α-β, α,β >= 0):
+//     weak duality => d <= v* for ALL μ and α,β >= 0, so no overestimation is possible, even if
+//     step 1 stops too early; d = v* at the optimum.
+//  If Σ (or a block) is not numerically positive definite: bound = -inf (scenario never discarded: safe).
 //
-// Sélection : presolve EXACT par défaut (campagne de l'article). L'ancien presolve (peut écarter à tort)
-// reste accessible par CCPO_PRESOLVE=legacy, pour reproduire des résultats antérieurs.
+// Selection: EXACT presolve by default (campaign of the paper). The old presolve (may wrongly discard)
+// remains available through CCPO_PRESOLVE=legacy, to reproduce earlier results.
 #pragma once
 
 #include <algorithm>
@@ -31,7 +31,7 @@ namespace ccpo_presolve_exact {
 using Mat = std::vector<std::vector<double>>;
 using Vec = std::vector<double>;
 
-// Cholesky STRICT : false si un pivot <= 0 (pas de garde-fou silencieux, contrairement à cholesky()).
+// STRICT Cholesky: false if a pivot <= 0 (no silent safeguard, unlike cholesky()).
 inline bool chol_strict(const Mat& M, Mat& L) {
     const int m = static_cast<int>(M.size());
     L.assign(m, Vec(m, 0.0));
@@ -76,7 +76,7 @@ inline Vec grad(const Mat& S, const Vec& q) {  // 2Σq
     return g;
 }
 
-// tous fixés : μ au milieu de [max g (à U), min g (à 0)]
+// all fixed: μ at the middle of [max g (at U), min g (at 0)]
 inline double mu_all_fixed(const Vec& g, const std::vector<signed char>& st) {
     double lo = -std::numeric_limits<double>::infinity(), hi = std::numeric_limits<double>::infinity();
     bool has_lo = false, has_hi = false;
@@ -88,7 +88,7 @@ inline double mu_all_fixed(const Vec& g, const std::vector<signed char>& st) {
     return has_lo ? lo : hi;
 }
 
-// Borne inférieure certifiée (dualité faible) au point q, état st (0 libre, 1 à 0, 2 à U).
+// Certified lower bound (weak duality) at point q, state st (0 free, 1 at 0, 2 at U).
 inline double dual_value(const Mat& S, double Q, double U, const Vec& q, const std::vector<signed char>& st) {
     const int n = static_cast<int>(q.size());
     Mat L;
@@ -120,15 +120,15 @@ inline double dual_value(const Mat& S, double Q, double U, const Vec& q, const s
 }
 
 struct BoxMinResult {
-    double lower;    // borne inférieure certifiée de v* (à comparer à B)
-    double primal;   // q'Σq au point réalisable final (majorant de v*)
+    double lower;    // certified lower bound on v* (to compare with B)
+    double primal;   // q'Σq at the final feasible point (upper bound on v*)
     int iterations;
     bool optimal;    // KKT atteint
 };
 
 inline BoxMinResult box_min_certified(int n, double Q, double U, const Mat& S) {
     const double inf = std::numeric_limits<double>::infinity();
-    if (Q > n * U + 1e-12 || Q < -1e-12) return {inf, inf, 0, true};  // boîte vide : aucun q
+    if (Q > n * U + 1e-12 || Q < -1e-12) return {inf, inf, 0, true};  // empty box: no q
     const int max_iter = 50 * (n + 1);
     Vec q(n, Q / n);
     std::vector<signed char> st(n, 0);
@@ -149,7 +149,7 @@ inline BoxMinResult box_min_certified(int n, double Q, double U, const Mat& S) {
                 for (int i : fx) r[a] += S[fr[a]][i] * q[i];
             }
             Mat L;
-            if (!chol_strict(M, L)) break;  // non PD : on s'arrête, la borne duale reste valide
+            if (!chol_strict(M, L)) break;  // not PD: stop, the dual bound remains valid
             const Vec e = chol_solve(L, ones), b = chol_solve(L, r);
             double se = 0.0, sb = 0.0;
             for (int a = 0; a < m; ++a) { se += e[a]; sb += b[a]; }
@@ -171,7 +171,7 @@ inline BoxMinResult box_min_certified(int n, double Q, double U, const Mat& S) {
                 gmax = std::max(gmax, std::fabs(g[i]));
             }
             if (fx.empty() || mj >= -1e-10 * std::max(1.0, gmax)) { optimal = true; break; }
-            st[j] = 0;  // relâcher UNE contrainte
+            st[j] = 0;  // release ONE constraint
             continue;
         }
         double t = 1.0; int block = -1;
@@ -197,13 +197,13 @@ inline BoxMinResult box_min_certified(int n, double Q, double U, const Mat& S) {
     return {dual_value(S, Q, U, q, st), primal, it + 1, optimal};
 }
 
-// Mode : true = exact (DÉFAUT) ; false seulement si CCPO_PRESOLVE=legacy (ou "0"). Toute autre valeur -> exact.
+// Mode: true = exact (DEFAULT); false only if CCPO_PRESOLVE=legacy (or "0"). Any other value -> exact.
 inline bool use_exact_from_env() {
     const char* e = std::getenv("CCPO_PRESOLVE");
     return !(e && (std::strcmp(e, "legacy") == 0 || std::strcmp(e, "0") == 0));
 }
 
-// Tolérance relative de la règle d'élimination (borne > B·(1+tol)), identique au prototype Python.
+// Relative tolerance of the elimination rule (bound > B·(1+tol)), identical to the Python prototype.
 constexpr double kRelTol = 1e-9;
 
 }  // namespace ccpo_presolve_exact

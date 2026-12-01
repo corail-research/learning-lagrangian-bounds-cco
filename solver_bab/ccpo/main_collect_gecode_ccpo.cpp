@@ -1,17 +1,17 @@
 /*
- * main_collect_gecode_ccpo.cpp — CLI de collecte de traces B&B (REF, CP pur)
- * pour l'entraînement du GNN CCPO.
+ * main_collect_gecode_ccpo.cpp — CLI collecting B&B traces (REF, pure CP)
+ * for training the CCPO GNN.
  *
- * Charge un épisode CCPO (generators/ccpo) (mêmes fichiers/format que
- * main_gecode_ccpo.cpp -- chargeur dupliqué ici à l'identique, pour rester
- * autonome comme solver_bab/mkp/main_collect_gecode_base.cpp côté MKP).
+ * Loads a CCPO episode (generators/ccpo) (same files/format as
+ * main_gecode_ccpo.cpp -- loader duplicated here unchanged, to stay
+ * self-contained like solver_bab/mkp/main_collect_gecode_base.cpp on the MKP side).
  *
- * Usage :
- *   bab_ccpo_collect <répertoire épisode> <instance_id> <time_lim_s> \
+ * Usage:
+ *   bab_ccpo_collect <episode folder> <instance_id> <time_lim_s> \
  *                      <max_depth> <instances_out.txt> <nodes_out.txt>
  *
- * Les deux fichiers de sortie sont ouverts en APPEND -- appelé en boucle
- * (une fois par épisode) depuis un script Python/SLURM, cf.
+ * Both output files are opened in APPEND mode -- called in a loop
+ * (once per episode) from a Python/SLURM script, see
  * collect/ccpo/collect_ccpo_samples.py.
  */
 

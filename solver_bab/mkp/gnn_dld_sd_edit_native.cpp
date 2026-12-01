@@ -1,6 +1,6 @@
 /*
- * gnn_dld_sd_edit_native.cpp — cf. gnn_dld_sd_edit_native.hpp pour le
- * contexte (adaptateur mono-nœud autour de GNNDLDSdEditNativeBatched).
+ * gnn_dld_sd_edit_native.cpp — see gnn_dld_sd_edit_native.hpp for the
+ * context (single-node adapter around GNNDLDSdEditNativeBatched).
  */
 #include "gnn_dld_sd_edit_native.hpp"
 
@@ -26,10 +26,10 @@ double GNNDLDSdEditNative::query(const std::vector<int8_t>& x_mask, const Vec2d&
 
     batched_->query_batch(x_masks, curr_costs, b_res_list, depth, ub_relative_out, batch_timing);
 
-    // GNNCallTiming distingue graph_features/graph_edges (backend SLD
-    // one-shot, cf. gnn_bound_backend.hpp) ; GNNBatchCallTiming ne les
-    // décompose pas (cf. gnn_bound_backend_batch.hpp) — repliés dans
-    // t_graph_build_s plutôt que perdus.
+    // GNNCallTiming distinguishes graph_features/graph_edges (one-shot SLD
+    // backend, see gnn_bound_backend.hpp); GNNBatchCallTiming does not
+    // break them down (see gnn_bound_backend_batch.hpp) — folded into
+    // t_graph_build_s rather than lost.
     timing.t_graph_build_s    = batch_timing.t_graph_build_s;
     timing.t_graph_features_s = 0.0;
     timing.t_graph_edges_s    = 0.0;

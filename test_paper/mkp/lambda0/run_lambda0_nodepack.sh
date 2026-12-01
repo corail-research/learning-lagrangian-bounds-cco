@@ -1,14 +1,14 @@
 #!/bin/bash
-# test_paper/mkp/lambda0/run_lambda0_nodepack.sh — LD0 : même B&B que sld/run_gnn_array.sh
-# (gnn_batched, K = 64, ζ surrogate, T_root = 200, T_node = 50, ε = 0,1, 4 threads), mais
-# la borne SLD est évaluée en λ = 0 à chaque nœud (GNN_ZERO_LAMBDA=1 : forward GNN sauté,
-# même évaluation de L(λ)). CPU seul.
+# test_paper/mkp/lambda0/run_lambda0_nodepack.sh — LD0: same B&B as sld/run_gnn_array.sh
+# (gnn_batched, K = 64, surrogate ζ, T_root = 200, T_node = 50, ε = 0.1, 4 threads), but
+# the SLD bound is evaluated at λ = 0 at each node (GNN_ZERO_LAMBDA=1: GNN forward skipped,
+# same evaluation of L(λ)). CPU only.
 #
-# Nœuds CPU entiers : chaque tâche d'array lance PER_NODE instances en parallèle, chacune
-# épinglée sur CORES cœurs physiques (48 × 4 = 192 cœurs sur Trillium).
-# Limite solveur 23 h 50 (le solveur imprime alors ses résultats, statut TIMEOUT/FEASIBLE).
+# Whole CPU nodes: each array task runs PER_NODE instances in parallel, each
+# pinned to CORES physical cores (48 × 4 = 192 cores on Trillium).
+# Solver limit 23 h 50 (the solver then prints its results, status TIMEOUT/FEASIBLE).
 #
-# Soumettre depuis la racine du dépôt (nœud de connexion CPU de Trillium) :
+# Submit from the repository root (Trillium CPU login node):
 #   sbatch --array=1-3 test_paper/mkp/lambda0/run_lambda0_nodepack.sh
 
 #SBATCH --account=def-qcappart
@@ -21,16 +21,16 @@
 
 set -uo pipefail
 REPO="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
-cd "$REPO"   # les binaires B&B doivent tourner depuis la racine du dépôt
+cd "$REPO"   # the B&B binaries must run from the repository root
 source env/modules_trillium.sh
-source env/setup_gpu_env.sh   # Gecode / OR-Tools / LibTorch dans LD_LIBRARY_PATH
+source env/setup_gpu_env.sh   # Gecode / OR-Tools / LibTorch in LD_LIBRARY_PATH
 
 TD="$REPO/test_paper/mkp"
 LIST="$TD/instances_list.txt"
 INSTANCES_DIR="${INSTANCES_DIR:-$TD/instances}"
 OUT="${OUT_DIR:-${SCRATCH:-$REPO/runs}/test_paper_mkp/lambda0}"
 BIN="$REPO/build/solver_bab/bab_mkp_gecode"
-CKPT="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"  # chargé, inutilisé (λ = 0)
+CKPT="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"  # loaded, unused (λ = 0)
 EPS=0.10; T_ROOT=200; T_NODE=50; K=64
 TIME_LIM_S=${TIME_LIM_S:-85800}   # 23 h 50
 PER_NODE=${PER_NODE:-48}; CORES=${CORES:-4}
@@ -38,7 +38,7 @@ mkdir -p "$OUT/logs" "$OUT/results"
 
 NL=$(grep -c . "$LIST")
 first=$(( (SLURM_ARRAY_TASK_ID - 1) * PER_NODE + 1 )); last=$(( SLURM_ARRAY_TASK_ID * PER_NODE )); (( last > NL )) && last=$NL
-# Un CPU logique par cœur physique (pas d'hyperthread partagé entre deux instances)
+# One logical CPU per physical core (no hyperthread shared between two instances)
 mapfile -t PHYS < <(lscpu -p=CPU,CORE,SOCKET | grep -v '^#' | awk -F, '!seen[$3","$2]++ {print $1}')
 echo "# nœud $(hostname) | tâche ${SLURM_ARRAY_TASK_ID} : lignes $first-$last | ${#PHYS[@]} cœurs physiques"
 

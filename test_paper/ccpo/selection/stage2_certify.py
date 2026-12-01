@@ -1,9 +1,9 @@
-"""stage2_certify.py — ÉTAPE 2 de la certification de faisabilité : reprend les candidats 'reject:undetermined' de l'étape 1 (REF 120 s sans incumbent ni
-glouton) et leur donne une limite LONGUE avec REF et FEAS en parallèle (deux processus mono-thread par candidat). Un candidat est accepté si l'un des deux
-trouve un incumbent (statut OPTIMAL/FEASIBLE) ; rejeté 'infeasible' si l'un des deux PROUVE l'infaisabilité ; sinon il reste indéterminé.
-Met à jour manifest_candidates.csv (colonnes ajoutées : stage2_ref, stage2_feas, stage2_time_s), refait la sélection (10 premiers acceptés par indice,
-étape 1 + étape 2 confondues -> pas de biais de difficulté) et réécrit instances_list.txt + instances/.
-Usage : stage2_certify.py <out_dir> <binary> [--t2 1800] [--P 90] [--keep 10]"""
+"""stage2_certify.py — STEP 2 of the feasibility certification: takes the 'reject:undetermined' candidates of step 1 (REF 120 s without incumbent nor
+greedy solution) and gives them a LONG limit with REF and FEAS in parallel (two single-threaded processes per candidate). A candidate is accepted if one of the two
+finds an incumbent (status OPTIMAL/FEASIBLE); rejected 'infeasible' if one of the two PROVES infeasibility; otherwise it stays undetermined.
+Updates manifest_candidates.csv (added columns: stage2_ref, stage2_feas, stage2_time_s), redoes the selection (first 10 accepted by index,
+steps 1 + 2 together -> no difficulty bias) and rewrites instances_list.txt + instances/.
+Usage: stage2_certify.py <out_dir> <binary> [--t2 1800] [--P 90] [--keep 10]"""
 import argparse
 import csv
 import shutil

@@ -1,62 +1,62 @@
 #pragma once
 /*
- * gecode_bab_ccpo.hpp — B&B Gecode pour le CCPO, modes REF et SLD.
+ * gecode_bab_ccpo.hpp — Gecode B&B for CCPO, REF and SLD modes.
  *
- * Cloné de solver_bab/mkp/gecode_bab.hpp -- même principe général
- * (SharedData immuable partagé entre clones + Space + BoundBrancher + moteur
- * DFS manuel dans gecode_bab_ccpo.cpp), noms alignés sur l'original autant
- * que la différence de problème le permet : CCPOSharedData ~ MKPSharedData,
+ * Cloned from solver_bab/mkp/gecode_bab.hpp -- same general principle
+ * (immutable SharedData shared between clones + Space + BoundBrancher + manual
+ * DFS engine in gecode_bab_ccpo.cpp), names aligned with the original as far
+ * as the difference in problems allows: CCPOSharedData ~ MKPSharedData,
  * CCPOSpaceSLD ~ MKPSpaceSLD, BoundBrancher ~ BoundBrancher, lambda_sld/
- * lambda_warmed/fp_running/fixed_mask ~ identiques.
+ * lambda_warmed/fp_running/fixed_mask ~ identical.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * DIFFÉRENCES DE MODÈLE AVEC LE CCMKP (résumé -- détail au fil du fichier)
+ * MODEL DIFFERENCES WITH CCMKP (summary -- details throughout the file)
  * ═══════════════════════════════════════════════════════════════════════════
  *
- * 1. Décision : x∈{0,1}^n (sélection) chez MKP  vs  q∈{0}∪{L,...,U}^n
- *    (allocation entière) chez CCPO. Conséquences en cascade :
- *      - domaine de q : IntSet à trous, pas un simple BoolVar ;
- *      - contrainte structurelle Σq=Q + cardinalité(count) EN PLUS de la
- *        contrainte de risque -- MKP n'a que "z_i=1 → A_i x≤b_i" ;
- *      - obj_max = Σmax(0,c_i)·U (pas Σmax(0,c_i) -- bug trouvé et corrigé
- *        en cours de route : q_i peut valoir U, pas seulement 1).
+ * 1. Decision: x∈{0,1}^n (selection) for MKP  vs  q∈{0}∪{L,...,U}^n
+ *    (integer allocation) for CCPO. Cascading consequences:
+ *      - domain of q: IntSet with holes, not a simple BoolVar;
+ *      - structural constraint Σq=Q + cardinality (count) IN ADDITION to the
+ *        risk constraint -- MKP only has "z_i=1 → A_i x≤b_i";
+ *      - obj_max = Σmax(0,c_i)·U (not Σmax(0,c_i) -- bug found and fixed
+ *        along the way: q_i can be U, not only 1).
  *
- * 2. Contrainte par scénario : LINÉAIRE multi-dimensionnelle chez MKP
- *    (Σ_k A_i[j][k]x_k≤b_i[j], m contraintes/scénario) vs QUADRATIQUE
- *    UNIDIMENSIONNELLE chez CCPO (q'Σ_j q≤B, une seule/scénario). D'où :
- *      - l'encodage CP : termes produits partagés p_ik=q_i·q_k (cf. docstring
- *        de CCPOSpaceSLD ci-dessous), inexistant chez MKP ;
- *      - le sous-problème ζ_j : chez MKP, sac-à-dos 0/1 LINÉAIRE -> B&B avec
- *        borne LP par dimension (Dantzig, MKPProblemBnB), rapide. Chez CCPO,
- *        max linéaire sous contrainte QUADRATIQUE -> pas d'équivalent direct ;
- *        résolu exactement par un B&B dédié (ccpo_sld.hpp::zeta_solve) avec
- *        élagage par relaxation continue (KKT + Cholesky sur la sous-matrice
- *        DENSE, PAS de reconstruction rang-1 -- cf. docstring de
- *        ccpo_sld.hpp pour la discussion complète de ce choix, tranché après
- *        qu'une première approche par relaxation continue RETOURNÉE TELLE
- *        QUELLE se soit révélée invalide : rien ne garantissait alors
- *        ζ_j≤θ_j, condition nécessaire à la reformulation sac-à-dos).
- *      - SANS budget de temps/nœuds interne pour ζ_j (décision actée en
- *        conversation : exactitude non négociable, quel qu'en soit le coût).
+ * 2. Per-scenario constraint: multidimensional LINEAR for MKP
+ *    (Σ_k A_i[j][k]x_k≤b_i[j], m constraints/scenario) vs ONE-DIMENSIONAL
+ *    QUADRATIC for CCPO (q'Σ_j q≤B, a single one/scenario). Hence:
+ *      - the CP encoding: shared product terms p_ik=q_i·q_k (see the docstring
+ *        of CCPOSpaceSLD below), absent from MKP;
+ *      - the ζ_j subproblem: for MKP, a LINEAR 0/1 knapsack -> B&B with
+ *        an LP bound per dimension (Dantzig, MKPProblemBnB), fast. For CCPO,
+ *        linear max under a QUADRATIC constraint -> no direct equivalent;
+ *        solved exactly by a dedicated B&B (ccpo_sld.hpp::zeta_solve) with
+ *        pruning by continuous relaxation (KKT + Cholesky on the DENSE
+ *        submatrix, NO rank-1 reconstruction -- see the docstring of
+ *        ccpo_sld.hpp for the full discussion of this choice, made after
+ *        a first approach returning the continuous relaxation AS
+ *        IS turned out to be invalid: nothing then guaranteed
+ *        ζ_j≤θ_j, a necessary condition for the knapsack reformulation).
+ *      - NO internal time/node budget for ζ_j (exactness is not
+ *        negotiable, whatever the cost).
  *
- * 3. Presolve spécifique à CCPO (ccpo_sld.hpp::presolve_infeasible_scenarios) :
- *    la faisabilité de ζ_j (∃q∈D : q'Σ_jq≤B) ne dépend PAS de λ -- calculée
- *    UNE FOIS à la construction de CCPOSharedData, indépendamment du mode
- *    (sert à REF ET SLD). Pas d'équivalent chez MKP (sa contrainte linéaire
- *    ne pose pas ce risque de coût catastrophique sur les cas infaisables --
- *    prouver l'infaisabilité d'une contrainte quadratique par B&B peut
- *    coûter des millions de nœuds, mesuré empiriquement : 26s/17M nœuds sur
- *    un seul scénario avant l'ajout du presolve).
+ * 3. CCPO-specific presolve (ccpo_sld.hpp::presolve_infeasible_scenarios):
+ *    the feasibility of ζ_j (∃q∈D : q'Σ_jq≤B) does NOT depend on λ -- computed
+ *    ONCE when CCPOSharedData is built, independently of the mode
+ *    (used by REF AND SLD). No equivalent for MKP (its linear constraint
+ *    does not carry this risk of catastrophic cost on infeasible cases --
+ *    proving the infeasibility of a quadratic constraint by B&B can
+ *    cost millions of nodes, measured empirically: 26 s/17M nodes on
+ *    a single scenario before the presolve was added).
  *
- * 4. Pas de DLD/GNN/GNN_ROOT côté CCPO (pour l'instant) -- seulement
- *    BoundMode::{REF, SLD}. Le sac-à-dos min-coût sur z et la boucle de
- *    sous-gradient (ccpo_sld.hpp::solve_ccpo_sld) sont en revanche
- *    PROBLÈME-AGNOSTIQUES, repris quasi tels quels du patron MKP
- *    (sld_solver.cpp) : reparamétrage de centrage cost_j=c+λ_j/p_j-Σλ,
- *    δ_j=max(0,θ_j-ζ_j), pas diminuant 1/√(t+1), meilleur itéré retenu.
+ * 4. No DLD/GNN/GNN_ROOT on the CCPO side -- only
+ *    BoundMode::{REF, SLD} here. The min-cost knapsack over z and the
+ *    subgradient loop (ccpo_sld.hpp::solve_ccpo_sld) are, on the other hand,
+ *    PROBLEM-AGNOSTIC, taken almost as is from the MKP pattern
+ *    (sld_solver.cpp): centering reparameterization cost_j=c+λ_j/p_j-Σλ,
+ *    δ_j=max(0,θ_j-ζ_j), decreasing step 1/√(t+1), best iterate kept.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * FORMULATION CP DU CCPO
+ * CP FORMULATION OF CCPO
  * ═══════════════════════════════════════════════════════════════════════════
  *
  *   max  Σ_i c_i q_i
@@ -66,17 +66,17 @@
  *        Σ_j z_j ≥ ⌈(1-ε) N⌉
  *        q_i ∈ {0} ∪ {L,...,U},  z_j ∈ {0,1}
  *
- * ── Encodage de la contrainte quadratique ────────────────────────────────
- * Un terme produit p_ik = q_i·q_k NE DÉPEND PAS du scénario — seul le
- * coefficient Σ_j[i][k] qui le multiplie en dépend. On construit donc les
- * n(n+1)/2 termes produits UNE SEULE FOIS à la racine (partagés par tous les
- * scénarios, via sqr()/mult()), puis pour chaque scénario on ne pose qu'une
- * combinaison LINÉAIRE de ces termes partagés, réifiée par z_j (RM_IMP, même
- * patron que la réification CCMKP) :
+ * ── Encoding of the quadratic constraint ─────────────────────────────────
+ * A product term p_ik = q_i·q_k does NOT DEPEND on the scenario — only the
+ * coefficient Σ_j[i][k] that multiplies it does. The
+ * n(n+1)/2 product terms are therefore built ONCE at the root (shared by all
+ * scenarios, through sqr()/mult()), then for each scenario only a
+ * LINEAR combination of these shared terms is posted, reified by z_j (RM_IMP, same
+ * pattern as the CCMKP reification):
  *
  *   q' Σ_j q = Σ_i Σ_j[i][i]·q_i²  +  2·Σ_{i<k} Σ_j[i][k]·(q_i q_k)
  *
- * Coût : O(n²) variables auxiliaires (partagées), PAS O(n²·N).
+ * Cost: O(n²) auxiliary variables (shared), NOT O(n²·N).
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
@@ -100,68 +100,68 @@
 
 using namespace Gecode;
 
-// (i, k, valeur) — triangle supérieur de Sigma_int[j], i <= k, base 0.
+// (i, k, value) — upper triangle of Sigma_int[j], i <= k, 0-based.
 using SigmaTriplet = std::array<int, 3>;
 
-// FEAS_ONLY : variante d'isolation méthodologique -- ajoute UNIQUEMENT la détection de faisabilité
-// résiduelle exacte (zeta_solve, sans aucune optimisation de λ) par-dessus
-// REF. Sépare deux effets aujourd'hui mélangés dans la comparaison REF vs
-// SLD : (1) CP seul ne détecte pas l'infaisabilité résiduelle (propagation
-// par intervalles trop lâche sur la contrainte quadratique réifiée) -- FEAS_ONLY corrige CE point seul ; (2) SLD/GNN resserrent
-// EN PLUS la borne objectif via un bon λ. L'écart FEAS_ONLY -> SLD/GNN
-// mesure alors la valeur ajoutée du choix de λ isolément, pas mélangée à
-// l'effet (1).
-// GNN_BATCHED : utilisé UNIQUEMENT par le driver batché
-// (gecode_bab_ccpo_gnn_batched.cpp), qui appelle build_residual() lui-même --
-// sert ici seulement à allouer d_full (garde `!= REF`) ; more() y est un no-op.
+// FEAS_ONLY: methodological isolation variant -- adds ONLY the exact residual
+// feasibility detection (zeta_solve, without any optimization of λ) on top of
+// REF. Separates two effects otherwise mixed in the comparison REF vs
+// SLD: (1) CP alone does not detect residual infeasibility (interval
+// propagation too loose on the reified quadratic constraint) -- FEAS_ONLY fixes THIS point alone; (2) SLD/GNN
+// ALSO tighten the objective bound through a good λ. The gap FEAS_ONLY -> SLD/GNN
+// then measures the added value of the choice of λ in isolation, not mixed with
+// effect (1).
+// GNN_BATCHED: used ONLY by the batched driver
+// (gecode_bab_ccpo_gnn_batched.cpp), which calls build_residual() itself --
+// only used here to allocate d_full (guard `!= REF`); more() is a no-op there.
 enum class BoundMode { REF, SLD, FEAS_ONLY, GNN_BATCHED };
 
 // ═════════════════════════════════════════════════════════════════════════
-// CCPOSharedData — données immuables, partagées (pointeur brut) entre tous
-// les clones d'espace, comme MKPSharedData vis-à-vis de MKPSpaceSLD.
+// CCPOSharedData — immutable data, shared (raw pointer) between all
+// space clones, as MKPSharedData with respect to MKPSpaceSLD.
 // ═════════════════════════════════════════════════════════════════════════
 
 struct CCPOSharedData {
     int n, N, k, Q, L, U;
-    long long B;                                    // budget de risque (déjà entier/scalé)
+    long long B;                                    // risk budget (already integer/scaled)
     int min_feas;                                    // ⌈(1-ε)N⌉
 
     std::vector<int> c_int;                          // (n,)
     std::vector<std::vector<SigmaTriplet>> sigma;     // (N,) de (i,k,val), i<=k
-    std::vector<std::vector<std::vector<double>>> sigma_dense;  // (N,n,n) -- construit une fois,
-                                                                  // réutilisé par more() à chaque nœud
-                                                                  // (extraction de sous-matrices) et
-                                                                  // par solve_ccpo_sld/zeta_solve.
+    std::vector<std::vector<std::vector<double>>> sigma_dense;  // (N,n,n) -- built once,
+                                                                  // reused by more() at each node
+                                                                  // (submatrix extraction) and
+                                                                  // by solve_ccpo_sld/zeta_solve.
 
-    // ── Presolve : scénarios prouvés infaisables (z_j fixé à 0) ───────────
-    // cf. ccpo_sld.hpp::presolve_infeasible_scenarios -- indépendant de λ,
-    // calculé une fois à la construction. Sert à REF (contrainte réifiée
-    // jamais postée) ET à SLD (zeta_solve jamais appelé sur ces scénarios).
+    // ── Presolve: scenarios proven infeasible (z_j fixed to 0) ────────────
+    // see ccpo_sld.hpp::presolve_infeasible_scenarios -- independent of λ,
+    // computed once at construction. Used by REF (reified constraint
+    // never posted) AND by SLD (zeta_solve never called on these scenarios).
     std::vector<bool> infeasible_scenario;
     int n_infeasible = 0;
 
     int initial_lb_int = 0;                           // incumbent glouton (0 = aucun)
 
-    // ── Mode de calcul de la borne (cf. docstring du fichier, point 4) ────
+    // ── Bound computation mode (see the file docstring, point 4) ──────────
     BoundMode bound_mode = BoundMode::REF;
-    int    T_root     = 100;   // itérations de sous-gradient au premier appel more() (cold start)
-    int    T_node     = 20;    // itérations aux nœuds suivants (warm-start du lambda)
-    int    omp_threads = 1;    // >1 : boucle scenario OpenMP dans solve_ccpo_sld (mode SLD)
+    int    T_root     = 100;   // subgradient iterations at the first more() call (cold start)
+    int    T_node     = 20;    // iterations at the following nodes (warm start of lambda)
+    int    omp_threads = 1;    // >1: OpenMP scenario loop in solve_ccpo_sld (SLD mode)
     double rel_tol    = 1e-3;
     int    tol_window = 15;
 
-    // ── Ordre de branchement sur q ────────────────────────────────────────
-    // Ratio rendement / risque moyen -- analogue du ratio c_k/poids_surrogate
-    // du CCMKP (cf. MKPSharedData::branch_order), "poids" = contribution
-    // moyenne à la variance (diagonale de Sigma_j) au lieu de capacité
-    // consommée. Calculé une fois à la construction.
+    // ── Branching order on q ──────────────────────────────────────────────
+    // Return / mean risk ratio -- analogue of the ratio c_k/surrogate_weight
+    // of CCMKP (see MKPSharedData::branch_order), "weight" = mean contribution
+    // to the variance (diagonal of Sigma_j) instead of consumed
+    // capacity. Computed once at construction.
     std::vector<int> branch_order;
 
-    // ── Statistiques (mutable : modifiées dans more() via const*, même
-    // convention que MKPSharedData) ───────────────────────────────────────
+    // ── Statistics (mutable: modified in more() through const*, same
+    // convention as MKPSharedData) ────────────────────────────────────────
     mutable int64_t more_calls          = 0;
-    mutable int64_t ub_tightened        = 0;   // more() a réduit obj.max()
-    mutable int64_t fails_from_bound    = 0;   // borne -> contradiction immédiate
+    mutable int64_t ub_tightened        = 0;   // more() reduced obj.max()
+    mutable int64_t fails_from_bound    = 0;   // bound -> immediate contradiction
     mutable double  root_bound_time_s   = 0.0;
     mutable double  root_bound_value    = 0.0;
     mutable double  t_bound_total_s     = 0.0;
@@ -202,21 +202,21 @@ struct CCPOSharedData {
 };
 
 // ═════════════════════════════════════════════════════════════════════════
-// CCPOResult — statistiques de résolution retournées à l'appelant
+// CCPOResult — solve statistics returned to the caller
 // ═════════════════════════════════════════════════════════════════════════
 
 struct CCPOResult {
-    // Tous les champs ont une valeur par défaut : un chemin de retour anticipé
-    // (ex. court-circuit d'infaisabilité globale) qui oublierait d'en fixer un
-    // laisse une valeur sûre (0/false), jamais une donnée non initialisée.
+    // All fields have a default value: an early return path
+    // (e.g. global infeasibility short-circuit) that forgets to set one
+    // leaves a safe value (0/false), never uninitialized data.
     double      objective = std::numeric_limits<double>::quiet_NaN();
-    bool        optimal = false;       // true si optimalité prouvée (arbre épuisé)
-    bool        feasible = false;      // true si au moins une solution faisable trouvée
+    bool        optimal = false;       // true if optimality proven (tree exhausted)
+    bool        feasible = false;      // true if at least one feasible solution found
     double      greedy_value = std::numeric_limits<double>::quiet_NaN();
-    double      solve_time_s = 0.0;    // temps total de résolution
-    int64_t     nodes = 0;             // nœuds totaux explorés
-    int64_t     fails = 0;             // nœuds échoués au total
-    int64_t     fails_from_bound = 0;  // sous-ensemble : échec immédiat dû à la borne (0 en REF)
+    double      solve_time_s = 0.0;    // total solve time
+    int64_t     nodes = 0;             // total nodes explored
+    int64_t     fails = 0;             // total failed nodes
+    int64_t     fails_from_bound = 0;  // subset: immediate failure due to the bound (0 in REF)
     int64_t     fails_from_cp = 0;     // = fails - fails_from_bound
     int64_t     depth = 0;             // profondeur maximale atteinte
     int64_t     incumbent_improvements = 0;
@@ -229,59 +229,59 @@ struct CCPOResult {
 };
 
 // ═════════════════════════════════════════════════════════════════════════
-// CCPOSpaceSLD — espace de recherche Gecode pour le CCPO (modes REF/SLD)
+// CCPOSpaceSLD — Gecode search space for CCPO (REF/SLD modes)
 // ═════════════════════════════════════════════════════════════════════════
 
 class CCPOSpaceSLD : public IntMaximizeSpace {
 public:
-    IntVarArray  q;    // q[i] ∈ {0} ∪ {L,...,U} : lots alloués à l'actif i
-    BoolVarArray z;    // z[j] ∈ {0,1} : scénario j satisfait ou non
+    IntVarArray  q;    // q[i] ∈ {0} ∪ {L,...,U}: lots allocated to asset i
+    BoolVarArray z;    // z[j] ∈ {0,1}: scenario j satisfied or not
     IntVar       obj;  // objectif = Σ_i c_int[i] * q[i]
 
     const CCPOSharedData* data;
 
-    // Multiplicateurs lagrangiens -- (N,n), vide (taille 0) en mode REF pour
-    // ne payer aucun coût mémoire/clonage (même garde que MKPSpaceSLD::lambda_sld).
+    // Lagrangian multipliers -- (N,n), empty (size 0) in REF mode so as
+    // to pay no memory/cloning cost (same guard as MKPSpaceSLD::lambda_sld).
     std::vector<std::vector<double>> lambda_sld;
     bool lambda_warmed = false;
 
-    // ── État résiduel incrémental (mêmes noms/rôles que MKPSpaceSLD) ──────
-    // b_res[j]     : budget de risque résiduel du scénario j (B - risque déjà
-    //                engagé par les q_i fixés actifs), maintenu incrémentalement.
-    // fixed_mask[i]: 0 = pas encore comptabilisé, 1 = déjà comptabilisé.
-    // fp_running   : profit fixé (Σ c_int[i]*q_i pour i déjà fixé), incrémental.
-    // fixed_sum/fixed_count_active : Σq_i et #{i fixé actif} déjà comptabilisés
-    //                (nécessaires pour Q_res/k_res du sous-problème résiduel --
-    //                pas d'équivalent chez MKP, dont Q/k n'existent pas).
+    // ── Incremental residual state (same names/roles as MKPSpaceSLD) ──────
+    // b_res[j]     : residual risk budget of scenario j (B - risk already
+    //                committed by the fixed active q_i), maintained incrementally.
+    // fixed_mask[i]: 0 = not yet accounted for, 1 = already accounted for.
+    // fp_running   : fixed profit (Σ c_int[i]*q_i for i already fixed), incremental.
+    // fixed_sum/fixed_count_active : Σq_i and #{i fixed active} already accounted for
+    //                (needed for Q_res/k_res of the residual subproblem --
+    //                no equivalent in MKP, which has no Q/k).
     std::vector<double> b_res;
     std::vector<int8_t> fixed_mask;
     double fp_running = 0.0;
     int    fixed_sum_running = 0;
     int    fixed_count_active_running = 0;
 
-    // d_full[j][i] : champ linéaire induit par TOUTES les variables déjà
-    // fixées ACTIVES (i'!=i) sur l'indice i (fixé ou libre), scénario j --
-    // Σ_{i' fixé actif, i'!=i} v_i'·Sigma_j[i'][i]. Maintenu incrémentalement
-    // en parallèle de b_res (CORRECTIF, cf. docstring
-    // ccpo_sld.hpp "terme croisé fixé×libre") ; restreint à free_vars au
-    // moment de l'appel à solve_ccpo_sld -> R_ext. (N,n), vide en mode REF
-    // (même garde que lambda_sld).
+    // d_full[j][i]: linear field induced by ALL the variables already
+    // fixed ACTIVE (i'!=i) on index i (fixed or free), scenario j --
+    // Σ_{i' fixed active, i'!=i} v_i'·Sigma_j[i'][i]. Maintained incrementally
+    // in parallel with b_res (FIX, see the docstring of
+    // ccpo_sld.hpp "fixed×free cross term"); restricted to free_vars at
+    // the time of the call to solve_ccpo_sld -> R_ext. (N,n), empty in REF mode
+    // (same guard as lambda_sld).
     std::vector<std::vector<double>> d_full;
 
     // ─────────────────────────────────────────────────────────────────────
-    // BoundBrancher — brancher custom sur q (nom aligné sur MKPSpaceSLD --
-    // ce brancher déclenche more() après chaque fixation, comme chez MKP).
+    // BoundBrancher — custom brancher on q (name aligned with MKPSpaceSLD --
+    // this brancher triggers more() after each fixing, as in MKP).
     // ─────────────────────────────────────────────────────────────────────
-    // Ordre de variable : branch_order (ratio rendement/risque décroissant).
-    // Ordre de valeur : plus grande valeur du domaine courant en premier,
-    // branchement à deux voies (=v / ≠v) -- schéma standard Gecode.
+    // Variable order: branch_order (decreasing return/risk ratio).
+    // Value order: largest value of the current domain first,
+    // two-way branching (=v / ≠v) -- standard Gecode scheme.
     //
-    // Contrairement à MKPSpaceSLD, PAS de defer_bound_to_driver ici : commit()
-    // ne calcule jamais la borne lui-même, c'est TOUJOURS le driver DFS
-    // (solve_gecode_bab_ccpo) qui appelle more() explicitement après un
-    // premier status() de propagation CP pure -- vu le coût
-    // potentiellement élevé de zeta_solve, on ne veut jamais le payer sur un
-    // nœud que le CP seul aurait de toute façon tué gratuitement.
+    // Unlike MKPSpaceSLD, NO defer_bound_to_driver here: commit()
+    // never computes the bound itself; it is ALWAYS the DFS driver
+    // (solve_gecode_bab_ccpo) that calls more() explicitly after a
+    // first status() of pure CP propagation -- given the potentially high
+    // cost of zeta_solve, we never want to pay it on a
+    // node that CP alone would have killed for free anyway.
     class BoundBrancher : public Brancher {
     protected:
         ViewArray<Int::IntView> vars;
@@ -334,8 +334,8 @@ public:
             return new PosVal(*this, pos, val);
         }
 
-        // a == 0 : q[pos] = val   (branche principale, valeur haute d'abord)
-        // a == 1 : q[pos] != val  (branche alternative)
+        // a == 0: q[pos] = val   (main branch, high value first)
+        // a == 1: q[pos] != val  (alternative branch)
         ExecStatus commit(Space& home, const Choice& c, unsigned int a) override {
             const PosVal& pv = static_cast<const PosVal&>(c);
             ExecStatus es = (a == 0)
@@ -374,11 +374,11 @@ public:
         // Σ q_i = Q
         linear(*this, q, IRT_EQ, d->Q);
 
-        // Cardinalité : au plus k actifs actifs <=> au moins n-k valeurs nulles.
+        // Cardinality: at most k active assets <=> at least n-k zero values.
         count(*this, q, 0, IRT_GQ, n - d->k);
 
-        // ── Termes produits partagés p[i][k] = q_i * q_k (i<=k), construits
-        // une seule fois -- cf. docstring du fichier. ─────────────────────
+        // ── Shared product terms p[i][k] = q_i * q_k (i<=k), built
+        // only once -- see the file docstring. ────────────────────────────
         const int max_prod = d->U * d->U;
         std::vector<std::vector<IntVar>> p(n, std::vector<IntVar>(n));
         for (int i = 0; i < n; ++i) {
@@ -394,9 +394,9 @@ public:
                 p[kk][i] = pr;
             }
 
-        // ── Contraintes de risque réifiées, une par scénario ──────────────
-        // Scénarios presolve-infaisables : z_j fixé à 0 directement, AUCUNE
-        // contrainte réifiée postée.
+        // ── Reified risk constraints, one per scenario ────────────────────
+        // Presolve-infeasible scenarios: z_j fixed to 0 directly, NO
+        // reified constraint posted.
         for (int j = 0; j < N; ++j) {
             if (d->infeasible_scenario[j]) {
                 rel(*this, z[j] == 0);
@@ -415,13 +415,13 @@ public:
                    Reify(z[j], RM_IMP));
         }
 
-        // Contrainte de chance : au moins min_feas scénarios satisfaits.
+        // Chance constraint: at least min_feas scenarios satisfied.
         linear(*this, z, IRT_GQ, d->min_feas);
 
-        // Objectif.
-        // BUG CORRIGÉ : obj_max = Σ max(0,c_i) est la borne correcte
-        // pour CCMKP (x_k binaire, 0 ou 1) mais FAUSSE pour CCPO -- q_i peut
-        // valoir jusqu'à U, pas seulement 1.
+        // Objective.
+        // FIXED BUG: obj_max = Σ max(0,c_i) is the correct bound
+        // for CCMKP (binary x_k, 0 or 1) but WRONG for CCPO -- q_i can
+        // be up to U, not only 1.
         int obj_max = 0;
         for (int v : d->c_int) obj_max += std::max(0, v) * d->U;
         obj = IntVar(*this, 0, obj_max);
@@ -430,7 +430,7 @@ public:
         if (d->initial_lb_int > 0)
             rel(*this, obj >= d->initial_lb_int);
 
-        // Branchement : BoundBrancher sur q, puis brancher standard sur z.
+        // Branching: BoundBrancher on q, then standard brancher on z.
         IntVarArgs q_args(n);
         for (int i = 0; i < n; ++i) q_args[i] = q[i];
         ViewArray<Int::IntView> qv(*this, q_args);
@@ -458,36 +458,36 @@ public:
     IntVar cost() const override { return obj; }
 
     // ─────────────────────────────────────────────────────────────────────
-    // more() — calcul de la borne SLD et propagation (cf. MKPSpaceSLD::more())
+    // more() — computation of the SLD bound and propagation (see MKPSpaceSLD::more())
     // ─────────────────────────────────────────────────────────────────────
     //
-    // Appelé EXPLICITEMENT par le driver DFS (jamais depuis commit(), cf.
-    // docstring de BoundBrancher). Algorithme, transposé de MKPSpaceSLD :
-    //   1. Scan de q : identifie les variables nouvellement fixées depuis le
-    //      nœud parent, met à jour fp_running/fixed_sum_running/
-    //      fixed_count_active_running/b_res[j] (incrémental, delta seulement).
-    //   2. Construit le sous-problème résiduel (indices encore libres) :
-    //      cost_free = c_int restreint, Sigma_free = sigma_dense restreint,
+    // Called EXPLICITLY by the DFS driver (never from commit(), see the
+    // docstring of BoundBrancher). Algorithm, transposed from MKPSpaceSLD:
+    //   1. Scan of q: identifies the variables newly fixed since the
+    //      parent node, updates fp_running/fixed_sum_running/
+    //      fixed_count_active_running/b_res[j] (incremental, delta only).
+    //   2. Builds the residual subproblem (indices still free):
+    //      cost_free = restricted c_int, Sigma_free = restricted sigma_dense,
     //      Q_res = Q - fixed_sum_running, k_res = k - fixed_count_active_running.
-    //   3. Warm-start lambda (projection du parent sur les indices libres) ou
-    //      cold start (T_root, lambda=0) si première fois dans cette lignée.
-    //   4. UB = fp_running + SLD*(sous-problème résiduel).
-    //   5. Poste obj ≤ ⌊UB + ε⌋ (PAS ceil : contrairement à MKP, c_int n'est
-    //      jamais re-scalé dans ce solveur -- obj est un entier EXACT, donc
-    //      floor(UB) est la borne entière valide la plus SERRÉE, pas une
-    //      marge de sécurité contre un arrondi c/c_int qui n'existe pas ici).
+    //   3. Warm start of lambda (projection of the parent onto the free indices) or
+    //      cold start (T_root, lambda=0) if first time in this lineage.
+    //   4. UB = fp_running + SLD*(residual subproblem).
+    //   5. Posts obj ≤ ⌊UB + ε⌋ (NOT ceil: unlike MKP, c_int is
+    //      never rescaled in this solver -- obj is an EXACT integer, so
+    //      floor(UB) is the TIGHTEST valid integer bound, not a
+    //      safety margin against a c/c_int rounding that does not exist here).
     //
-    // Retourne true si une contrainte a réellement été postée (donc si une
-    // repropagation via status() a un intérêt) -- même contrat que MKP.
-    // ── Sous-problème résiduel (extrait de more() pour être
-    // réutilisé tel quel par le driver GNN batché, gecode_bab_ccpo_gnn_batched.cpp
-    // -- AUCUN changement de comportement pour more()). ──────────────────────
+    // Returns true if a constraint was actually posted (hence if a
+    // repropagation through status() is worthwhile) -- same contract as MKP.
+    // ── Residual subproblem (extracted from more() to be
+    // reused as is by the batched GNN driver, gecode_bab_ccpo_gnn_batched.cpp
+    // -- NO change of behavior for more()). ─────────────────────────────────
     using Residual = CCPOResidualData;
 
-    // Met à jour l'état incrémental (fp_running, b_res, d_full, ...) pour les
-    // variables nouvellement fixées depuis l'appel précédent, puis construit
-    // le sous-problème résiduel. Retourne false si feuille (aucune variable
-    // libre -- objectif déjà exact). Incrémente data->more_calls.
+    // Updates the incremental state (fp_running, b_res, d_full, ...) for the
+    // variables newly fixed since the previous call, then builds
+    // the residual subproblem. Returns false if leaf (no free
+    // variable -- objective already exact). Increments data->more_calls.
     bool build_residual(Residual& out) {
         const int n = data->n, N = data->N;
 
@@ -495,20 +495,20 @@ public:
         free_vars.reserve(n);
         for (int i = 0; i < n; ++i) {
             if (!q[i].assigned()) { free_vars.push_back(i); continue; }
-            if (fixed_mask[i] != 0) continue;  // déjà comptabilisé à un appel antérieur
+            if (fixed_mask[i] != 0) continue;  // already accounted for at a previous call
             fixed_mask[i] = 1;
             const int v = q[i].val();
             if (v > 0) {
                 fp_running += data->c_int[i] * v;
                 fixed_sum_running += v;
                 fixed_count_active_running += 1;
-                // Met à jour le risque résiduel de chaque scénario ELIGIBLE
-                // (inutile pour les presolve-infaisables, z_j=0 forcé) :
-                // interaction de i avec lui-même ET avec tous les i' déjà
-                // fixés actifs à un appel PRÉCÉDENT (fixed_mask[i']==1 avant
-                // ce scan -- les fixations du MÊME scan sont traitées dans
-                // l'ordre de la boucle, donc déjà comptabilisées au fur et
-                // à mesure via ce même mécanisme).
+                // Updates the residual risk of each ELIGIBLE scenario
+                // (useless for the presolve-infeasible ones, z_j=0 forced):
+                // interaction of i with itself AND with all the i' already
+                // fixed active at a PREVIOUS call (fixed_mask[i']==1 before
+                // this scan -- the fixings of the SAME scan are processed in
+                // loop order, hence already accounted for as they come
+                // through this same mechanism).
                 for (int jx = 0; jx < N; ++jx) {
                     if (data->infeasible_scenario[jx]) continue;
                     const auto& Sig = data->sigma_dense[jx];
@@ -523,11 +523,11 @@ public:
                     }
                     b_res[jx] -= delta_risk;
 
-                    // CORRECTIF (terme croisé fixé×libre, cf. ccpo_sld.hpp) :
-                    // q_i=v induit un champ linéaire 2·v·Sig[i][l] sur TOUT
-                    // autre indice l (fixé ou libre) -- accumulé dans d_full,
-                    // restreint aux indices libres au moment de l'appel à
-                    // solve_ccpo_sld (R_ext ci-dessous).
+                    // FIX (fixed×free cross term, see ccpo_sld.hpp):
+                    // q_i=v induces a linear field 2·v·Sig[i][l] on ANY
+                    // other index l (fixed or free) -- accumulated in d_full,
+                    // restricted to the free indices at the time of the call to
+                    // solve_ccpo_sld (R_ext below).
                     for (int l = 0; l < n; ++l)
                         if (l != i) d_full[jx][l] += Sig[i][l] * v;
                 }
@@ -535,7 +535,7 @@ public:
         }
 
         data->more_calls++;
-        if (free_vars.empty()) return false;  // feuille : objectif déjà exact
+        if (free_vars.empty()) return false;  // leaf: objective already exact
 
         const int n_free = static_cast<int>(free_vars.size());
         out.n_free = n_free;
@@ -549,7 +549,7 @@ public:
             N, std::vector<std::vector<double>>(n_free, std::vector<double>(n_free)));
         out.R_ext.assign(N, std::vector<double>(n_free, 0.0));
         for (int jx = 0; jx < N; ++jx) {
-            if (data->infeasible_scenario[jx]) continue;  // jamais utilisé
+            if (data->infeasible_scenario[jx]) continue;  // never used
             for (int a = 0; a < n_free; ++a) {
                 for (int b = 0; b < n_free; ++b)
                     out.Sigma_free[jx][a][b] = data->sigma_dense[jx][free_vars[a]][free_vars[b]];
@@ -565,9 +565,9 @@ public:
             data->more_calls++;
             return false;
         }
-        // FEAS_ONLY partage TOUTE la construction du sous-problème résiduel
-        // avec SLD (build_residual) -- seul le traitement APRÈS cette
-        // construction diverge (cf. bas de la fonction).
+        // FEAS_ONLY shares ALL the construction of the residual subproblem
+        // with SLD (build_residual) -- only the processing AFTER this
+        // construction diverges (see the bottom of the function).
         const int N = data->N;
 
         Residual res_;
@@ -579,21 +579,21 @@ public:
         const auto& Sigma_free = res_.Sigma_free;
         const auto& R_ext = res_.R_ext;
 
-        // ── FEAS_ONLY : détection de faisabilité résiduelle exacte SEULE,
-        // sans aucune optimisation de λ (cf. FEAS_ONLY plus haut). zeta_solve avec un coût
-        // nul -- la faisabilité qu'il retourne ne dépend
-        // jamais du coût, cf. ccpo_sld.hpp -- juste pour compter combien de
-        // scénarios ELIGIBLES ont au moins un q faisable. Aucune borne
-        // objectif resserrée, seul un échec immédiat si trop peu de
-        // scénarios restent faisables.
+        // ── FEAS_ONLY: exact residual feasibility detection ALONE,
+        // without any optimization of λ (see FEAS_ONLY above). zeta_solve with a zero
+        // cost -- the feasibility it returns never depends
+        // on the cost, see ccpo_sld.hpp -- just to count how many
+        // ELIGIBLE scenarios have at least one feasible q. No tightened
+        // objective bound, only an immediate failure if too few
+        // scenarios remain feasible.
         if (data->bound_mode == BoundMode::FEAS_ONLY) {
             std::vector<int> order_dummy(n_free);
             std::iota(order_dummy.begin(), order_dummy.end(), 0);
             std::vector<double> zero_cost(n_free, 0.0);
             int n_feasible_eligible = 0;
-            // Scénarios indépendants : même boucle OpenMP que l'évaluation de L(λ) dans
-            // solve_ccpo_sld (zeta_solve_cfg y est déjà appelé en parallèle). Le compte, donc
-            // l'arbre, ne dépend pas de l'ordre. Threads : OMP_NUM_THREADS.
+            // Independent scenarios: same OpenMP loop as the evaluation of L(λ) in
+            // solve_ccpo_sld (zeta_solve_cfg is already called in parallel there). The count, hence
+            // the tree, does not depend on the order. Threads: OMP_NUM_THREADS.
             #pragma omp parallel for schedule(dynamic) reduction(+:n_feasible_eligible)
             for (int jx = 0; jx < N; ++jx) {
                 if (data->infeasible_scenario[jx]) continue;
@@ -607,12 +607,12 @@ public:
                 rel(*this, obj <= -1);
                 return true;
             }
-            return false;  // faisable : aucune borne resserrée, juste la propagation CP habituelle
+            return false;  // feasible: no tightened bound, just the usual CP propagation
         }
 
-        // Warm-start : projection de lambda_sld (hérité du parent par clonage)
-        // sur les indices encore libres ; cold start (0, T_root) si première
-        // fois dans cette lignée.
+        // Warm start: projection of lambda_sld (inherited from the parent by cloning)
+        // onto the indices still free; cold start (0, T_root) if first
+        // time in this lineage.
         std::vector<std::vector<double>> lambda_init(N, std::vector<double>(n_free, 0.0));
         if (lambda_warmed) {
             for (int jx = 0; jx < N; ++jx)
@@ -637,21 +637,21 @@ public:
         }
         lambda_warmed = true;
 
-        // Sous-problème résiduel prouvé infaisable (cf. SLDResult::feasible) :
-        // moins de min_feas scénarios restent satisfaisables une fois les
-        // variables déjà fixées prises en compte -- indépendant de λ. Force
-        // un échec immédiat (obj.min()=0 par construction, jamais atteignable
-        // par une borne < 0) au lieu de calculer une borne à partir de
-        // L_star=NaN (source du crash Gecode::Int::OutOfLimits corrigé le
-        // floor(-infini) en int est un comportement indéfini).
+        // Residual subproblem proven infeasible (see SLDResult::feasible):
+        // fewer than min_feas scenarios remain satisfiable once the
+        // variables already fixed are taken into account -- independent of λ. Forces
+        // an immediate failure (obj.min()=0 by construction, never reachable
+        // by a bound < 0) instead of computing a bound from
+        // L_star=NaN (this caused a Gecode::Int::OutOfLimits crash:
+        // converting floor(-infinity) to int is undefined behavior).
         if (!res.feasible) {
             data->fails_from_bound++;
             rel(*this, obj <= -1);
             return true;
         }
 
-        // Reprojection de lambda_star sur l'espace complet (n) pour l'héritage
-        // par les enfants -- mêmes positions FIXÉES inchangées (non pertinentes).
+        // Reprojection of lambda_star onto the full space (n) for inheritance
+        // by the children -- same FIXED positions unchanged (irrelevant).
         for (int jx = 0; jx < N; ++jx)
             for (int a = 0; a < n_free; ++a)
                 lambda_sld[jx][free_vars[a]] = res.lambda_star[jx][a];
@@ -673,8 +673,8 @@ public:
 // solve_gecode_bab_ccpo — DFS manuelle (cf. gecode_bab_ccpo.cpp)
 // ═════════════════════════════════════════════════════════════════════════
 
-// Incumbent glouton (défini dans gecode_bab_ccpo.cpp, exposé pour que le
-// driver GNN batché démarre avec le MÊME incumbent initial que REF/SLD).
+// Greedy incumbent (defined in gecode_bab_ccpo.cpp, exposed so that the
+// batched GNN driver starts with the SAME initial incumbent as REF/SLD).
 struct GreedyCCPOResult {
     double value;
     std::vector<int> q;

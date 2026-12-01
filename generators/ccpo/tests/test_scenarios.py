@@ -1,12 +1,12 @@
 """
-Tests de la perturbation en scénarios, étages (a)(b)(c)(d).
+Tests of the scenario perturbation, stages (a)(b)(c)(d).
 
-Deux tests centraux :
-- `test_psd_over_many_scenarios` : 1000 scénarios tirés (tous étages), aucun échec PSD
+Two central tests:
+- `test_psd_over_many_scenarios`: 1000 scenarios drawn (all stages), no PSD failure
   (check 1).
-- `test_dispersion_increases_with_each_stage` : la dispersion de `q'Sigma_j q`
-  (portefeuille équipondéré) doit augmenter strictement en ajoutant (c) puis (d). C'est
-  le test qui justifie l'existence de (c)/(d) — cf. docstring de scenarios.py.
+- `test_dispersion_increases_with_each_stage`: the dispersion of `q'Sigma_j q`
+  (equally weighted portfolio) must strictly increase when adding (c) then (d). This is
+  the test that justifies the existence of (c)/(d) — see the docstring of scenarios.py.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def test_shapes():
 
 
 def test_psi_positive_for_all_scenarios():
-    """psi_j > 0 doit être automatique (produit de psi>0 par exp(eta)>0) -- check 2."""
+    """psi_j > 0 must be automatic (product of psi>0 by exp(eta)>0) -- check 2."""
     mother = _mother()
     sc = generate_scenarios(np.random.default_rng(3), mother, N=1000)
     assert np.all(sc.psi > 0)
@@ -57,7 +57,7 @@ def test_symmetric_for_all_scenarios():
 
 def test_psd_over_many_scenarios():
     """
-    1000 scénarios tirés (étages (a)(b)(c)(d), coefficients par défaut), aucun échec PSD.
+    1000 scenarios drawn (stages (a)(b)(c)(d), default coefficients), no PSD failure.
     """
     mother = _mother(n=20, seed=0)
     sc = generate_scenarios(np.random.default_rng(123), mother, N=1000)
@@ -82,8 +82,8 @@ def test_sigma_f_varies_when_market_regime_enabled():
 
 def test_shock_inflates_some_psi_entries():
     """
-    Avec p_shock > 0, une fraction des entrées psi_j doit être multipliée par kappa —
-    sinon (d) est un no-op silencieux.
+    With p_shock > 0, a fraction of the psi_j entries must be multiplied by kappa —
+    otherwise (d) is a silent no-op.
     """
     mother = _mother(n=50)
     sc_no_shock = generate_scenarios(
@@ -92,8 +92,8 @@ def test_shock_inflates_some_psi_entries():
     sc_shock = generate_scenarios(
         np.random.default_rng(6), mother, N=200, include_shocks=True
     )
-    # même graine, même bruit (a)(b) consommé avant le tirage du choc : psi_j ne peut
-    # différer entre les deux que par le facteur kappa/1.0 de l'étage (d).
+    # same seed, same noise (a)(b) consumed before drawing the shock: psi_j can only
+    # differ between the two by the kappa/1.0 factor of stage (d).
     ratio = sc_shock.psi / sc_no_shock.psi
     assert np.any(np.isclose(ratio, KAPPA_DEFAULT))
     assert np.all(np.isclose(ratio, 1.0) | np.isclose(ratio, KAPPA_DEFAULT))
@@ -101,14 +101,14 @@ def test_shock_inflates_some_psi_entries():
 
 def test_dispersion_increases_with_each_stage():
     """
-    La dispersion de `q'Sigma_j q` (portefeuille équipondéré) doit
-    strictement augmenter en ajoutant (c) puis (d). Sans (c), les scénarios sont trop
-    interchangeables (∑z_j ≥ (1-eps)N triviale) ; sans (d), eps ne fait que découper une
-    queue gaussienne (cf. scenarios.py).
+    The dispersion of `q'Sigma_j q` (equally weighted portfolio) must
+    strictly increase when adding (c) then (d). Without (c), the scenarios are too
+    interchangeable (∑z_j ≥ (1-eps)N trivial); without (d), eps only cuts a
+    Gaussian tail (see scenarios.py).
     """
     n = 20
     mother = _mother(n=n, seed=0)
-    q = np.ones(n) / n  # portefeuille équipondéré
+    q = np.ones(n) / n  # equally weighted portfolio
 
     def portfolio_var_std(include_market: bool, include_shocks: bool, seed: int) -> float:
         sc = generate_scenarios(

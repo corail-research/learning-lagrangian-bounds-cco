@@ -2,27 +2,27 @@
 #include "dld_base.hpp"
 
 /*
- * Descente sous-gradient générique pour DLD.
+ * Generic subgradient descent for DLD.
  *
- * DLD est la version décomposée de SLD : les multiplicateurs λ_{i,j} ∈ R^d
- * sont indexés par (scénario i, contrainte j) plutôt que par scénario seul.
- * Cela permet de décomposer chaque sous-problème scénario en m sous-problèmes
- * indépendants (un par contrainte j).
+ * DLD is the decomposed version of SLD: the multipliers λ_{i,j} ∈ R^d
+ * are indexed by (scenario i, constraint j) rather than by scenario alone.
+ * This allows decomposing each scenario subproblem into m independent
+ * subproblems (one per constraint j).
  *
- * Paramètres
+ * Parameters
  * ----------
- * problem       : instance de DLDProblem
- * T             : nombre maximal d'itérations
- * log_interval  : fréquence d'enregistrement (0 = désactivé)
- * verbose       : affiche L1 tous les 50 pas
- * time_limit_s  : limite de temps (-1 = illimitée)
- * rel_tol       : tolérance relative pour arrêt anticipé (-1 = désactivée)
- * tol_window    : fenêtre (en itérations) pour rel_tol
- * v_lower       : borne inférieure sur v* pour le pas de Polyak (-1e18 → 1/√t)
- * lambda_init   : λ initial (N × m × d) ; vide → zéros
- * target_bound  : arrêt anticipé dès que best_upper <= target_bound (échelle
- *                relative L1, pas fp) — cf. doc symétrique sur solve_sld
- *                (sld_solver.hpp). 1e18 (défaut) = désactivé.
+ * problem       : instance of DLDProblem
+ * T             : maximum number of iterations
+ * log_interval  : recording frequency (0 = disabled)
+ * verbose       : prints L1 every 50 steps
+ * time_limit_s  : time limit (-1 = unlimited)
+ * rel_tol       : relative tolerance for early stopping (-1 = disabled)
+ * tol_window    : window (in iterations) for rel_tol
+ * v_lower       : lower bound on v* for the Polyak step (-1e18 → 1/√t)
+ * lambda_init   : initial λ (N × m × d); empty → zeros
+ * target_bound  : early stop as soon as best_upper <= target_bound (relative
+ *                scale L1, not fp) — see the symmetric doc of solve_sld
+ *                (sld_solver.hpp). 1e18 (default) = disabled.
  */
 DLDResult solve_dld(
     DLDProblem&    problem,

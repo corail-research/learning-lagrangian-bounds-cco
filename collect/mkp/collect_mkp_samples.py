@@ -1,28 +1,28 @@
 """
-collect_mkp_samples.py — Collecte CC-MKP avec pruning CP pur + sampling 10 %.
+collect_mkp_samples.py — CC-MKP collection with pure CP pruning + 10 % sampling.
 
-À la fin de chaque B&B (c.-à-d. pour chaque appel binaire / chaque epsilon),
-seuls 10 % des nœuds
-collectés pour cette instance sont conservés (+ la racine, toujours gardée),
-tirés uniformément au hasard.
+At the end of each B&B (i.e., for each binary call / each epsilon),
+only 10 % of the nodes
+collected for this instance are kept (+ the root, always kept),
+drawn uniformly at random.
 
-Objectif : augmenter la diversité inter-instances à iso-budget de données.
-Le format de sortie est scrupuleusement identique au format C :
-  inst_id, depth, curr_cost, x_mask[n], z_mask[N]  (3 + n + N champs)
+Goal: increase inter-instance diversity for the same data budget.
+The output format is strictly identical to the C format:
+  inst_id, depth, curr_cost, x_mask[n], z_mask[N]  (3 + n + N fields)
 
-Les résultats s'accumulent dans :
+Results accumulate in:
   <outdir>_base_s10/instances_n{n}_m{m}_N{N}.txt
   <outdir>_base_s10/nodes_n{n}_m{m}_N{N}.txt
   <outdir>_base_s10/seeds_done_n{n}_m{m}_N{N}.txt
 
-Usage :
+Usage:
   python collect/mkp/collect_mkp_samples.py \\
       --n 10 --m 5 --N 100 --n_instances 200 \\
       --epsilon 0.1 --max_depth 10 \\
       --binary build/solver_bab/bab_mkp_gecode_base_collect \\
       --outdir data/train
 
-Reprendre une collecte interrompue :
+Resume an interrupted collection:
   python collect/mkp/collect_mkp_samples.py ... --seed_start 400
 """
 
@@ -38,8 +38,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from generators.mkp.pisinger import generate_song_tempfile  # noqa: E402
 
 
-SAMPLE_RATE = 0.10   # fraction de nœuds conservés par B&B
-FAIL_FAST_THRESHOLD = 10  # échecs consécutifs (binaire) avant abandon
+SAMPLE_RATE = 0.10   # fraction of nodes kept per B&B
+FAIL_FAST_THRESHOLD = 10  # consecutive failures (binary) before giving up
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -54,7 +54,7 @@ def _count_lines(path: Path) -> int:
 
 
 def _append_new_lines(src: Path, dst: Path, lines_before: int) -> int:
-    """Copie dans dst les lignes ajoutées à src depuis lines_before."""
+    """Copies to dst the lines appended to src since lines_before."""
     if not src.exists():
         return 0
     with open(src) as f:
@@ -69,10 +69,10 @@ def _append_new_lines(src: Path, dst: Path, lines_before: int) -> int:
 
 def _sample_lines(lines: list[str], rate: float, rng: random.Random) -> list[str]:
     """
-    Depuis une liste de lignes (un B&B complet) :
-      - Conserve toujours les nœuds racines (depth == 0, champ index 1).
-      - Tire uniformément `rate` des nœuds non-racines (min 0).
-    Retourne la liste des lignes conservées.
+    From a list of lines (one complete B&B):
+      - Always keeps the root nodes (depth == 0, field index 1).
+      - Draws uniformly a fraction `rate` of the non-root nodes (min 0).
+    Returns the list of kept lines.
     """
     roots     = [l for l in lines if int(l.split(",", 3)[1]) == 0]
     non_roots = [l for l in lines if int(l.split(",", 3)[1]) != 0]
@@ -82,7 +82,7 @@ def _sample_lines(lines: list[str], rate: float, rng: random.Random) -> list[str
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Collecte d'une instance pour tous les epsilons
+# Collection of one instance for all epsilons
 # ─────────────────────────────────────────────────────────────────────────────
 
 def collect_instance(tmpfile, epsilons, args):
@@ -154,22 +154,22 @@ def main():
 
     rng = random.Random(args.rng_seed)
 
-    # Dossier de staging (fichiers génériques écrits par le binaire C++)
-    # Le binaire C++ appende _base lui-même → on passe args.outdir, pas staging_dir.
+    # Staging folder (generic files written by the C++ binary)
+    # The C++ binary appends _base itself → we pass args.outdir, not staging_dir.
     staging_dir = Path(f"{args.outdir}_base")
     staging_dir.mkdir(parents=True, exist_ok=True)
-    args.outdir_staging = args.outdir # binaire écrit dans {outdir}_base/
+    args.outdir_staging = args.outdir # the binary writes to {outdir}_base/
 
-    # Dossier de sortie final (avec sampling)
+    # Final output folder (with sampling)
     outdir = Path(f"{args.outdir}_base_s10")
     outdir.mkdir(parents=True, exist_ok=True)
 
-    # Fichiers génériques (staging) — noms imposés par le binaire C++, indexés
-    # par n SEUL (pas par N) : cf. solver_bab/mkp/main_collect_gecode_base.cpp.
+    # Generic files (staging) — names imposed by the C++ binary, indexed
+    # by n ONLY (not by N): see solver_bab/mkp/main_collect_gecode_base.cpp.
     inst_generic  = staging_dir / f"instances_n{args.n}.txt"
     nodes_generic = staging_dir / f"nodes_n{args.n}.txt"
 
-    # Fichiers cibles _m{m} dans le dossier samplé
+    # Target files _m{m} in the sampled folder
     inst_m    = outdir / f"instances_n{args.n}_m{args.m}_N{args.N}.txt"
     nodes_m   = outdir / f"nodes_n{args.n}_m{args.m}_N{args.N}.txt"
     prog_file = outdir / f"seeds_done_n{args.n}_m{args.m}_N{args.N}.txt"
@@ -180,8 +180,8 @@ def main():
         if done_seeds:
             print(f"[reprise] {len(done_seeds)} seeds déjà traitées")
 
-    # --n_instances est un TOTAL cible (pas "combien en ajouter") : sur reprise,
-    # on ne complète que ce qu'il manque pour l'atteindre.
+    # --n_instances is a target TOTAL (not "how many to add"): on restart,
+    # we only complete what is missing to reach it.
     remaining = max(0, args.n_instances - len(done_seeds))
     todo: list[int] = []
     seed = args.seed_start
@@ -229,11 +229,11 @@ def main():
             status = f"OK ({s}/{len(args.epsilon)} eps)" if k == 0 else f"{s} OK, {k} ignorés"
             print(f"  -> {status}")
 
-            # Instances : copier tel quel (toutes les lignes nouvelles)
+            # Instances: copy as is (all new lines)
             n_inst = _append_new_lines(inst_generic, inst_m, inst_before)
 
-            # Nœuds : sampling par epsilon (chaque tranche = un B&B).
-            # La racine (depth=0) est toujours conservée ; 10 % du reste.
+            # Nodes: sampling per epsilon (each slice = one B&B).
+            # The root (depth=0) is always kept; 10 % of the rest.
             new_node_lines = []
             if nodes_generic.exists():
                 with open(nodes_generic) as f:
@@ -242,7 +242,7 @@ def main():
 
             n_eps_solved = s
             if new_node_lines and n_eps_solved > 0:
-                # Découper en tranches par epsilon (le binaire écrit en séquence)
+                # Split into slices by epsilon (the binary writes sequentially)
                 chunk_size, rem = divmod(len(new_node_lines), n_eps_solved)
                 kept_lines = []
                 start = 0
@@ -266,11 +266,11 @@ def main():
 
             print(f"     +{n_inst} instances  |  nœuds: {n_seen} vus → {n_kept_this} conservés")
 
-            # Un seed n'est marqué "fait" que si TOUS les epsilon ont réussi :
-            # un code de retour non nul signale toujours un échec du binaire
-            # lui-même (bibliothèque manquante, crash — jamais un résultat CP
-            # légitime, optimal/infeasible renvoient tous 0). Le marquer fait
-            # malgré l'échec brûlerait le seed sans jamais collecter sa donnée.
+            # A seed is marked "done" only if ALL epsilons succeeded:
+            # a nonzero return code always signals a failure of the binary
+            # itself (missing library, crash — never a legitimate CP
+            # result, optimal/infeasible both return 0). Marking it done
+            # despite the failure would burn the seed without ever collecting its data.
             if k == 0:
                 with open(prog_file, "a") as pf:
                     pf.write(f"{seed}\n")

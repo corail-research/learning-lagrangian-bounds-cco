@@ -1,8 +1,8 @@
 """
-ccpo_graph_cpp_bind.py — binding ctypes pour solver_bab/ccpo/ccpo_graph.so
-(port C++ de ccpo_graph.py, cf. ccpo_graph_cpp.hpp/ccpo_graph_bind.cpp).
-Utilise par test_ccpo_graph_cpp_vs_python.py pour valider numeriquement
-l'equivalence AVANT integration au driver B&B+GNN batche.
+ccpo_graph_cpp_bind.py — ctypes binding for solver_bab/ccpo/ccpo_graph.so
+(C++ port of ccpo_graph.py, see ccpo_graph_cpp.hpp/ccpo_graph_bind.cpp).
+Used by test_correspondence.py to validate numerically
+the equivalence with the Python graph.
 """
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def build_edges_cpp(n_free, n_elig):
     return edge_index_out.reshape(2, n_edges)
 
 
-# ── v2 : features NODE_DIM_V2, contexte versionné, poids d'arêtes façon CCMKP ──
+# ── v2: NODE_DIM_V2 features, versioned context, CCMKP-style edge weights ──
 _LIB.ccpo_build_node_features_v2_c.argtypes = _LIB.ccpo_build_node_features_c.argtypes
 _LIB.ccpo_build_node_features_v2_c.restype = None
 _LIB.ccpo_build_context_features_v_c.argtypes = _LIB.ccpo_build_context_features_c.argtypes + [ctypes.c_int]

@@ -1,15 +1,15 @@
 """
-writers.py — Écriture texte d'un épisode CCPO.
+writers.py — Text writing of a CCPO episode.
 
-Un dossier par épisode (`ep_XXXXXX/instance.txt`, `scenarios.txt`, `meta.txt`), plus un
-`manifest.txt` global à la racine du dataset. Format OR-Library : espaces comme
-séparateurs, indices en base 1, tout entier sauf `meta.txt` (clé = valeur) et le
-`gamma`/`epsilon` du manifest (informatifs, la valeur qui compte pour le solveur est
-`epsilon_num`/`epsilon_den` dans `instance.txt`).
+One folder per episode (`ep_XXXXXX/instance.txt`, `scenarios.txt`, `meta.txt`), plus a
+global `manifest.txt` at the root of the dataset. OR-Library format: spaces as
+separators, 1-based indices, everything integer except `meta.txt` (key = value) and the
+`gamma`/`epsilon` of the manifest (informative; the value that matters for the solver is
+`epsilon_num`/`epsilon_den` in `instance.txt`).
 
-`--gzip` (`gzip_scenarios=True`) : le module `gzip` standard écrit le mtime dans
-l'en-tête par défaut, ce qui casserait le déterminisme octet-identique.
-On force donc `mtime=0` explicitement.
+`--gzip` (`gzip_scenarios=True`): the standard `gzip` module writes the mtime in
+the header by default, which would break byte-identical determinism.
+We therefore force `mtime=0` explicitly.
 """
 
 from __future__ import annotations
@@ -55,12 +55,12 @@ def instance_txt_content(
 
 def scenarios_txt_content(Sigma_int: np.ndarray, psi_int: np.ndarray) -> str:
     N, n, _ = Sigma_int.shape
-    rows, cols = np.triu_indices(n)  # triangle supérieur, diagonale incluse
+    rows, cols = np.triu_indices(n)  # upper triangle, diagonal included
     rows_l, cols_l = rows.tolist(), cols.tolist()
 
     out_lines: list[str] = []
     for j in range(N):
-        out_lines.append(str(j + 1))  # indice de scénario, base 1
+        out_lines.append(str(j + 1))  # scenario index, 1-based
         out_lines.append(" ".join(str(int(v)) for v in psi_int[j]))
         vals = Sigma_int[j][rows, cols].tolist()
         out_lines.extend(
@@ -104,12 +104,12 @@ def write_episode(
     include_git_commit: bool = True,
 ) -> Path:
     """
-    Écrit un épisode complet : `ep_XXXXXX/{instance,scenarios,meta}.txt` et une ligne
-    dans `manifest.txt` à la racine de `root_dir`.
+    Writes a complete episode: `ep_XXXXXX/{instance,scenarios,meta}.txt` and one line
+    in `manifest.txt` at the root of `root_dir`.
 
-    `noise_params` : dict des coefficients de perturbation effectivement utilisés
-    (noise_beta, noise_psi, noise_market, p_shock, kappa) — écrits tels quels dans
-    meta.txt pour traçabilité.
+    `noise_params`: dict of the perturbation coefficients actually used
+    (noise_beta, noise_psi, noise_market, p_shock, kappa) — written as is to
+    meta.txt for traceability.
     """
     root_dir = Path(root_dir)
     ep_dir = root_dir / f"ep_{ep_id:06d}"

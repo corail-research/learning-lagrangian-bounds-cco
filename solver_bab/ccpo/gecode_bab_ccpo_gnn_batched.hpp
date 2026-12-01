@@ -1,27 +1,26 @@
 #pragma once
 /*
- * gecode_bab_ccpo_gnn_batched.hpp — Driver B&B CCPO avec borne lagrangienne
- * à λ PRÉDIT par un GNN, évalué PAR BATCH de nœuds. Miroir de solver_bab/mkp/gecode_bab_gnn_batched.*
- * (cf. rapport d'exploration de l'architecture MKP) :
+ * gecode_bab_ccpo_gnn_batched.hpp — CCPO B&B driver with a Lagrangian bound
+ * at λ PREDICTED by a GNN, evaluated PER BATCH of nodes. Mirror of solver_bab/mkp/gecode_bab_gnn_batched.*:
  *
- *   - DFS manuel (pile explicite `open`), comme solve_gecode_bab_ccpo ;
- *   - un nœud enfant, une fois cloné + committé + propagé en CP pur
- *     (status()), n'est PAS borné tout de suite : son sous-problème résiduel
- *     est mis en attente dans pending[n_free] ;
- *   - quand pending[n_free] atteint K nœuds (ou quand `open` se vide), le
- *     bucket est "flushé" : UN seul appel backend->query_batch() prédit les
- *     λ de tous les membres (tous de même n_free, donc même forme de graphe),
- *     puis la borne L(λ) est évaluée par membre (evaluate_ccpo_lagrangian_omp,
- *     boucle scénario parallélisée OpenMP) et postée (obj <= floor(fp+L)).
+ *   - manual DFS (explicit stack `open`), as solve_gecode_bab_ccpo;
+ *   - a child node, once cloned + committed + propagated by pure CP
+ *     (status()), is NOT bounded right away: its residual subproblem
+ *     is put on hold in pending[n_free];
+ *   - when pending[n_free] reaches K nodes (or when `open` becomes empty), the
+ *     bucket is "flushed": ONE single backend->query_batch() call predicts the
+ *     λ of all members (all with the same n_free, hence the same graph shape),
+ *     then the bound L(λ) is evaluated per member (evaluate_ccpo_lagrangian_omp,
+ *     scenario loop parallelized with OpenMP) and posted (obj <= floor(fp+L)).
  *
- * Validité : L(λ) est une borne supérieure valide pour N'IMPORTE QUEL λ
- * (dualité faible), donc quelle que soit la qualité du backend l'optimum
- * trouvé doit être IDENTIQUE à celui de REF -- seul le nombre de nœuds/temps
- * varie. C'est le critère de validation principal (cf. test avec le backend
- * factice ZeroBackend, λ=0).
+ * Validity: L(λ) is a valid upper bound for ANY λ
+ * (weak duality), so whatever the quality of the backend the optimum
+ * found must be IDENTICAL to that of REF -- only the number of nodes/time
+ * varies. This is the main validation criterion (see the test with the dummy
+ * backend ZeroBackend, λ=0).
  *
- * Bucketing par n_free SEUL (pas (n_free, n_eligible)) : n_eligible est
- * constant pour tout un run (une instance, présolve fait une fois), cf.
+ * Bucketing by n_free ALONE (not (n_free, n_eligible)): n_eligible is
+ * constant for a whole run (one instance, presolve done once), see
  * gnn/ccpo/ccpo_gnn_scriptable_batched.py.
  */
 
@@ -36,14 +35,14 @@ struct CCPOGNNBatchedResult : public CCPOResult {
     int64_t n_bucket_flushes = 0;
     double  mean_bucket_fill = 0.0;
     int64_t max_pending_live = 0;
-    int64_t nodes_bypassed_leaf = 0;   // sans variable libre sur q (branchement z) -- pas de borne
-    int64_t infeas_inherited = 0;      // scénarios fixés à z_j=0 suite à une preuve d'infaisabilité de zeta_solve (héritage)
-    double  t_backend_s = 0.0;         // temps cumulé dans backend->query_batch
-    double  t_eval_s = 0.0;            // temps cumulé dans evaluate_ccpo_lagrangian_omp
-    // Borne du PREMIER NIVEAU (comme CCMKP) : max sur les enfants directs de la racine de (cost_fixed + L(lambda)) = majorant valide de l'optimum global ;
-    // NaN si aucun enfant évalué (ex. racine résolue par propagation). Le gap racine (%) se calcule HORS LIGNE par rapport à l'optimum prouvé.
+    int64_t nodes_bypassed_leaf = 0;   // without a free variable on q (branching on z) -- no bound
+    int64_t infeas_inherited = 0;      // scenarios fixed to z_j=0 after an infeasibility proof of zeta_solve (inheritance)
+    double  t_backend_s = 0.0;         // cumulative time in backend->query_batch
+    double  t_eval_s = 0.0;            // cumulative time in evaluate_ccpo_lagrangian_omp
+    // FIRST-LEVEL bound (as in CCMKP): max over the direct children of the root of (cost_fixed + L(lambda)) = valid upper bound on the global optimum;
+    // NaN if no child evaluated (e.g. root solved by propagation). The root gap (%) is computed OFFLINE with respect to the proven optimum.
     double  first_level_bound = std::numeric_limits<double>::quiet_NaN();
-    int64_t first_level_children = 0;  // nombre d'enfants de la racine effectivement évalués (en général 2)
+    int64_t first_level_children = 0;  // number of children of the root actually evaluated (usually 2)
 };
 
 CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
@@ -51,6 +50,6 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
     const std::vector<int>& c_int,
     const std::vector<std::vector<SigmaTriplet>>& sigma,
     double time_lim,
-    int K,                          // taille de bucket déclenchant un flush
+    int K,                          // bucket size triggering a flush
     CCPOGNNBackendBatch& backend,
-    int omp_threads);               // threads OpenMP pour la boucle scénario (réaffirmé avant CHAQUE flush)
+    int omp_threads);               // OpenMP threads for the scenario loop (reasserted before EACH flush)

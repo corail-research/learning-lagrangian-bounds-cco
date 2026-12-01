@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-parse_result.py — Extrait une ligne CSV de métriques de la sortie d'un B&B CC-MKP
-(bab_mkp_gecode en mode ref / gnn_batched, bab_mkp_gecode_dld_gnn_batched).
+parse_result.py — Extracts one CSV line of metrics from the output of a CC-MKP B&B
+(bab_mkp_gecode in ref / gnn_batched mode, bab_mkp_gecode_dld_gnn_batched).
 
-Modes :
-  ref              B&B Gecode sans borne lagrangienne
-  gnn_batched      borne SLD, λ prédit par le GNN (LD)
-  lambda0          borne SLD en λ = 0 (LD0 ; même sortie que gnn_batched)
-  dld_gnn_batched  borne DLD, λ prédit par le GNN
+Modes:
+  ref              Gecode B&B without Lagrangian bound
+  gnn_batched      SLD bound, λ predicted by the GNN (LD)
+  lambda0          SLD bound at λ = 0 (LD0; same output as gnn_batched)
+  dld_gnn_batched  DLD bound, λ predicted by the GNN
 
-Usage :
+Usage:
   python3 parse_result.py --header
-  python3 parse_result.py <mode> <n> <N> <m> <seed> <logfile>   (une ligne, sans en-tête)
+  python3 parse_result.py <mode> <n> <N> <m> <seed> <logfile>   (one line, without header)
 """
 import re
 import sys
@@ -40,10 +40,10 @@ def _search(pattern, text, cast=str, default=""):
 def parse(mode: str, text: str) -> dict:
     row = {k: "" for k in FIELDS}
 
-    # GPU de la tâche (ligne nvidia-smi écrite en tête de log par le script de job ; vide en mode ref).
+    # GPU of the task (nvidia-smi line written at the top of the log by the job script; empty in ref mode).
     row["gpu_model"] = _search(r"NVIDIA\s+(H\d+)", text)
 
-    # K : taille de bucket des modes batchés, imprimée par le binaire (« (K=64) ») ; vide en mode ref.
+    # K: bucket size of the batched modes, printed by the binary (« (K=64) »); empty in ref mode.
     row["K"] = _search(r"\(K=(\d+)", text, int, "")
 
     row["status"] = _search(r"Statut\s*:\s*(\S+)", text)

@@ -1,20 +1,20 @@
 #pragma once
 /*
- * gnn_dld_sd_edit_native_batched.hpp — Équivalent DLD de
- * GNNSdEditNativeBatched (gnn_sd_edit_native_batched.hpp) : B nœuds B&B
- * bornés en un seul forward GNN, mais avec λ[i,j,k] (3D, un axe contrainte
- * de plus) au lieu de λ[i,k] (2D) — cf. gnn/mkp/train_DLD_sd_edit.py.
+ * gnn_dld_sd_edit_native_batched.hpp — DLD equivalent of
+ * GNNSdEditNativeBatched (gnn_sd_edit_native_batched.hpp): B B&B nodes
+ * bounded in a single GNN forward, but with λ[i,j,k] (3D, one more constraint
+ * axis) instead of λ[i,k] (2D) — see gnn/mkp/train_DLD_sd_edit.py.
  *
- * Fichier séparé de gnn_sd_edit_native_batched.hpp/.cpp — AUCUNE modification
- * du backend SLD de production (même convention que le reste du repo).
+ * Separate file from gnn_sd_edit_native_batched.hpp/.cpp — NO change
+ * to the SLD backend.
  *
- * ⚠️ Hypothèse héritée de GNNSdEditNativeBatched, PAS revalidée séparément
- * ici : appelé uniquement pendant la phase de branchement sur x (avant tout
- * branchement sur z) — z_mask est donc toujours entièrement libre (N_z = N,
- * n_fixed_z1 = 0), comme le backend SLD le suppose déjà en dur. Si ce
- * backend est un jour appelé après un branchement z partiel, cette hypothèse
- * devra être revue (cf. build_graph de train_DLD_sd_edit.py, qui lui gère
- * le cas général free_z ⊊ [N]).
+ * ⚠️ Assumption inherited from GNNSdEditNativeBatched, NOT revalidated separately
+ * here: called only during the branching phase on x (before any
+ * branching on z) — z_mask is therefore always fully free (N_z = N,
+ * n_fixed_z1 = 0), as the SLD backend already assumes in its code. If this
+ * backend is ever called after a partial z branching, this assumption
+ * will have to be revisited (see build_graph in train_DLD_sd_edit.py, which handles
+ * the general case free_z ⊊ [N]).
  */
 
 #include "gnn_bound_backend_batch.hpp"

@@ -1,9 +1,9 @@
 /*
- * gecode_bab_dld_gnn_batched.cpp — Implémentation de
- * solve_gecode_bab_mkp_dld_gnn_batched. Port QUASI-VERBATIM de
- * gecode_bab_gnn_batched.cpp (SLD) — même boucle DFS + bucketing par n_g,
- * même MKPSpaceGNNBatched/PendingEntry/greedy_mkp_local (réutilisés/copiés
- * à l'identique) — SEULE différence : le backend instancié
+ * gecode_bab_dld_gnn_batched.cpp — Implementation of
+ * solve_gecode_bab_mkp_dld_gnn_batched. ALMOST VERBATIM port of
+ * gecode_bab_gnn_batched.cpp (SLD) — same DFS loop + bucketing by n_g,
+ * same MKPSpaceGNNBatched/PendingEntry/greedy_mkp_local (reused/copied
+ * unchanged) — the ONLY difference: the instantiated backend
  * (GNNDLDSdEditNativeBatched).
  */
 
@@ -20,7 +20,7 @@
 #include <tuple>
 #include <vector>
 
-// ── greedy_mkp — copie locale (même convention que gecode_bab_gnn_batched.cpp) ──
+// ── greedy_mkp — local copy (same convention as gecode_bab_gnn_batched.cpp) ──
 namespace {
 
 std::pair<double, std::vector<int8_t>> greedy_mkp_local(
@@ -78,12 +78,12 @@ struct PendingEntry {
     MKPSpaceGNNBatched*   space;
 };
 
-// Signal d'arrêt anticipé : utilisé par stop_after_first_level
-// (cf. header) pour interrompre le B&B dès que first_level_bound_value est
-// capturé, sans attendre la fin de la résolution — permet de mesurer le
-// "gap à la racine" en un temps constant (indépendant de n/N) au lieu du
-// temps de résolution complet, en réutilisant l'optimum déjà connu (ref) côté
-// appelant plutôt que res.objective (jamais atteint dans ce mode).
+// Early stop signal: used by stop_after_first_level
+// (see the header) to interrupt the B&B as soon as first_level_bound_value is
+// captured, without waiting for the end of the solve — allows measuring the
+// "root gap" in constant time (independent of n/N) instead of the
+// full solve time, reusing the optimum already known (ref) on the
+// caller side rather than res.objective (never reached in this mode).
 struct FirstLevelCapturedSignal {};
 
 } // namespace
@@ -305,9 +305,9 @@ GNNBatchedBabResult solve_gecode_bab_mkp_dld_gnn_batched(
             for (int8_t v : x_mask) if (v == 2) ++n_free;
             int ng_depth = n_free;
 
-            // ── Diagnostic (lecture seule, aucun impact sur la borne/pruning) :
-            // fréquence à laquelle des z sont déjà résolus par la propagation CP
-            // PENDANT le x-branching (extract_pending ne les extrait pas). ──
+            // ── Diagnostic (read-only, no impact on the bound/pruning):
+            // how often some z are already resolved by CP propagation
+            // DURING the x-branching (extract_pending does not extract them). ──
             if (ng_depth > 0) {
                 int nz1 = 0, nz0 = 0;
                 for (int zi = 0; zi < child->data->N; ++zi)
@@ -410,10 +410,10 @@ GNNBatchedBabResult solve_gecode_bab_mkp_dld_gnn_batched(
         res.optimal  = false;
         res.status   = timed_out ? "TIMEOUT" : "INFEASIBLE";
     }
-    // stop_after_first_level : res.objective ci-dessus n'est PAS l'optimum (à
-    // usage diagnostique uniquement — meilleur incumbent trouvé avant l'arrêt
-    // anticipé, cf. header) ; comparer first_level_bound_value à l'optimum
-    // connu par ailleurs (ex. résultat ref), pas à res.objective.
+    // stop_after_first_level: res.objective above is NOT the optimum (for
+    // diagnostic use only — best incumbent found before the early
+    // stop, see the header); compare first_level_bound_value with the optimum
+    // known otherwise (e.g. ref result), not with res.objective.
     if (stopped_after_first_level) res.status = "FIRST_LEVEL_ONLY";
 
     return res;

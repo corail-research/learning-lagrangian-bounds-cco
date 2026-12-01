@@ -1,23 +1,23 @@
 """
-ccpo_dataset.py — Parsing des traces B&B collectées (collect/ccpo/collect_ccpo_samples.py) et
-reconstruction du sous-problème résiduel à chaque nœud échantillonné.
+ccpo_dataset.py — Parsing of the collected B&B traces (collect/ccpo/collect_ccpo_samples.py) and
+reconstruction of the residual subproblem at each sampled node.
 
-Format des fichiers (écrits par solver_bab/ccpo/collect_gecode_ccpo.hpp) :
+File format (written by solver_bab/ccpo/collect_gecode_ccpo.hpp):
 
-  instances_*.txt (une ligne par instance) :
+  instances_*.txt (one line per instance):
     instance_id,n,N,k,Q,L,U,B,min_feas,opt,
     c_int[0..n-1],
     infeasible_scenario[0..N-1] (0/1),
-    (i,k,val) x (n(n+1)/2) par scénario, N fois -- triangle sup de Sigma_int
+    (i,k,val) x (n(n+1)/2) per scenario, N times -- upper triangle of Sigma_int
 
-  nodes_*.txt (une ligne par nœud échantillonné) :
-    instance_id,depth,curr_cost,q_mask[0..n-1]   (-1 = libre, sinon valeur fixée)
+  nodes_*.txt (one line per sampled node):
+    instance_id,depth,curr_cost,q_mask[0..n-1]   (-1 = free, otherwise fixed value)
 
-reconstruct_residual_instance() DOIT rester en synchronisation exacte avec le
-calcul fait par CCPOSpaceSLD::more() (gecode_bab_ccpo.hpp), correctif du
-terme croisé fixé×libre inclus -- sinon les exemples
-d'entraînement seraient incohérents avec ce que le solveur évalue réellement
-en C++ à l'inférence. Toute modification de more() doit être reportée ici.
+reconstruct_residual_instance() MUST stay exactly in sync with the
+computation done by CCPOSpaceSLD::more() (gecode_bab_ccpo.hpp), including the
+fixed×free cross-term correction -- otherwise the training
+examples would be inconsistent with what the solver actually evaluates
+in C++ at inference. Any change to more() must be carried over here.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ class CCPONodeRecord:
     instance_id: int
     depth: int
     curr_cost: float
-    q_mask: np.ndarray  # (n,) int -- -1 = libre, sinon valeur fixée
+    q_mask: np.ndarray  # (n,) int -- -1 = free, otherwise fixed value
 
 
 def load_nodes_ccpo(path: str) -> list[CCPONodeRecord]:
@@ -113,8 +113,8 @@ def load_nodes_ccpo(path: str) -> list[CCPONodeRecord]:
 
 def sample_nodes(nodes: list[CCPONodeRecord], rate: float = 0.10,
                   rng: np.random.Generator | None = None) -> list[CCPONodeRecord]:
-    """Racine (depth==0) toujours gardée + `rate` des autres, tirage uniforme --
-    même politique que collect/mkp/collect_mkp_samples.py::_sample_lines (MKP)."""
+    """Root (depth==0) always kept + a fraction `rate` of the others, uniform draw --
+    same policy as collect/mkp/collect_mkp_samples.py::_sample_lines (MKP)."""
     if rng is None:
         rng = np.random.default_rng(0)
     roots = [r for r in nodes if r.depth == 0]
@@ -129,27 +129,27 @@ def reconstruct_residual_instance(
     inst: CCPOInstanceRecord, node: CCPONodeRecord,
     c_scale: float, sigma_scale: float,
 ) -> CCPOResidualInstance | None:
-    """Reconstruit le sous-problème résiduel EXACTEMENT comme
-    CCPOSpaceSLD::more() (gecode_bab_ccpo.hpp), correctif du terme croisé
-    inclus. Retourne None si le nœud est une feuille (aucune variable libre)
-    -- rien à prédire, pas un exemple d'entraînement utile.
+    """Rebuilds the residual subproblem EXACTLY as
+    CCPOSpaceSLD::more() (gecode_bab_ccpo.hpp), cross-term correction
+    included. Returns None if the node is a leaf (no free variable)
+    -- nothing to predict, not a useful training example.
 
-      C_ff       = Σ_{i,i' fixés actifs} Sigma[i][i']*v_i*v_i'   (constante)
+      C_ff       = Σ_{i,i' fixed active} Sigma[i][i']*v_i*v_i'   (constant)
       B_res[j]   = B - C_ff
-      d_full[i]  = Σ_{i' fixé actif, i'!=i} v_i'*Sigma_j[i'][i]  (tout i, pour R_ext)
-      Q_res      = Q - Σ v_i (fixés actifs)
-      k_res      = k - #{i fixé actif}
+      d_full[i]  = Σ_{i' fixed active, i'!=i} v_i'*Sigma_j[i'][i]  (all i, for R_ext)
+      Q_res      = Q - Σ v_i (fixed active)
+      k_res      = k - #{i fixed active}
     """
     n = inst.n
     q_mask = node.q_mask
     fixed_active = (q_mask > 0)
-    free = (q_mask < 0)  # -1 = libre ; 0 = fixé exclu (compte comme "fixé", pas actif)
+    free = (q_mask < 0)  # -1 = free; 0 = fixed excluded (counts as "fixed", not active)
     free_vars = np.where(free)[0]
     n_free = len(free_vars)
     if n_free == 0:
         return None
 
-    v_fixed = np.where(fixed_active, q_mask, 0).astype(np.float64)  # (n,) 0 hors support fixé actif
+    v_fixed = np.where(fixed_active, q_mask, 0).astype(np.float64)  # (n,) 0 outside the fixed active support
 
     Q_res = inst.Q - int(v_fixed.sum())
     k_res = inst.k - int(fixed_active.sum())
@@ -169,8 +169,8 @@ def reconstruct_residual_instance(
         C_ff = float(v_fixed @ Sig @ v_fixed)
         B_res[j] = inst.B - C_ff
         Sigma_free[j] = Sig[np.ix_(free_vars, free_vars)]
-        # d_full[i] = sum_{i' fixe actif} v_i' * Sig[i'][i], restreint aux libres.
-        d_full = Sig @ v_fixed  # (n,) -- inclut le terme i=i' (v_fixed[i]=0 pour i libre, sans effet)
+        # d_full[i] = sum_{i' fixed active} v_i' * Sig[i'][i], restricted to the free ones.
+        d_full = Sig @ v_fixed  # (n,) -- includes the term i=i' (v_fixed[i]=0 for a free i, no effect)
         R_ext[j] = d_full[free_vars]
 
     return CCPOResidualInstance(

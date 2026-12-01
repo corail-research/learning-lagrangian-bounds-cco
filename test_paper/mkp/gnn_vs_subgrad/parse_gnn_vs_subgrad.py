@@ -1,43 +1,43 @@
 #!/usr/bin/env python3
 """
-parse_gnn_vs_subgrad.py — Post-traitement de run_gnn_vs_subgrad_n15.sh.
+parse_gnn_vs_subgrad.py — Post-processing of run_gnn_vs_subgrad_n15.sh.
 
-Pour chaque instance (n=15, N in {100,500,1000}, seed in 43..52, borne SLD) :
-  - lit la borne GNN root-only (logs/gnn_root_<tag>.log, ligne "Borne UB à la
+For each instance (n=15, N in {100,500,1000}, seed in 43..52, SLD bound):
+  - reads the root-only GNN bound (logs/gnn_root_<tag>.log, line "Borne UB à la
     racine").
-  - lit la trace de convergence du sous-gradient (logs/subgrad_<tag>.stderr.log,
-    lignes SUBGRAD_TRACE,<mode>,<t>,<best_upper_at_t>) — DEUX blocs sont
-    présents (un par enfant direct de la racine littérale, cf. commentaire
-    dans gecode_bab.hpp sur lambda_warmed hérité par clonage) ; on ne garde
-    que le DERNIER bloc, qui est celui dont la valeur finale correspond à
-    root_bound_value affiché par le solveur (le second enfant traité écrase
-    root_bound_value du premier).
-  - calcule t* = min{t : best_upper(t) <= borne_GNN_root} (borne = upper
-    bound, plus petit = plus serré). Si jamais atteint dans la trace,
-    t* = None (censuré à droite) et on rapporte >T_max plutôt que d'extrapoler.
+  - reads the convergence trace of the subgradient (logs/subgrad_<tag>.stderr.log,
+    lines SUBGRAD_TRACE,<mode>,<t>,<best_upper_at_t>) — TWO blocks are
+    present (one per direct child of the literal root, see the comment
+    in gecode_bab.hpp on lambda_warmed inherited through cloning); only
+    the LAST block is kept, the one whose final value matches the
+    root_bound_value printed by the solver (the second child processed overwrites
+    the root_bound_value of the first).
+  - computes t* = min{t : best_upper(t) <= GNN_root_bound} (bound = upper
+    bound, smaller = tighter). If never reached in the trace,
+    t* = None (right-censored) and >T_max is reported rather than extrapolating.
 
-Bibliothèque standard uniquement.
+Standard library only.
 
-Usage :
+Usage:
   python3 parse_gnn_vs_subgrad.py [scratch_dir] [n_items] [--csv PATH]
                                    [--detail-csv PATH] [--ref-dir DIR]
-    (scratch_dir : dossier OUT_DIR de run_gnn_vs_subgrad_*.sh, défaut
-     $SCRATCH/test_paper_mkp/gnn_vs_subgrad_n15 ; n_items défaut : 15)
-    --csv PATH : ajoute (append) le résumé agrégé (une ligne par
-    formulation x N) à PATH, colonnes n,formulation,N,t_star_median,
+    (scratch_dir: OUT_DIR folder of run_gnn_vs_subgrad_*.sh, default
+     $SCRATCH/test_paper_mkp/gnn_vs_subgrad_n15; n_items default: 15)
+    --csv PATH: appends the aggregated summary (one line per
+    formulation x N) to PATH, columns n,formulation,N,t_star_median,
     t_star_mean,n_resolved,n_total,gap_gnn_pct_mean,gap_subgrad_pct_mean —
-    pense au diagramme LaTeX/pgfplots. Le fichier est créé avec son en-tête
-    s'il n'existe pas encore ; sinon les nouvelles lignes sont ajoutées à la
-    suite (permet de lancer ce script une fois par n et d'accumuler dans le
-    même CSV).
-    --detail-csv PATH : ajoute (append) le détail PAR INSTANCE (une ligne par
-    seed), colonnes n,formulation,N,seed,optimal,gnn_bound,gap_gnn_pct,
+    meant for the LaTeX/pgfplots diagram. The file is created with its header
+    if it does not exist yet; otherwise the new lines are appended
+    (allows running this script once per n and accumulating in the
+    same CSV).
+    --detail-csv PATH: appends the PER-INSTANCE detail (one line per
+    seed), columns n,formulation,N,seed,optimal,gnn_bound,gap_gnn_pct,
     subgrad_bound,gap_subgrad_pct,t_star,t_max,censored.
-    --ref-dir DIR : répertoire contenant les résultats REF (défaut
-    test_paper/mkp/sld/results) utilisés comme source de la valeur
-    optimale certifiée (ref_n<n>_N<N>_seed<seed>.csv, à défaut gnn_*.csv, colonne
-    "objective", UNIQUEMENT si status=="OPTIMAL" — sinon pas de gap calculable pour cette
-    instance, rapporté comme tel plutôt que d'utiliser un incumbent non prouvé).
+    --ref-dir DIR: folder containing the REF results (default
+    test_paper/mkp/sld/results) used as the source of the certified optimal
+    value (ref_n<n>_N<N>_seed<seed>.csv, otherwise gnn_*.csv, column
+    "objective", ONLY if status=="OPTIMAL" — otherwise no gap can be computed for this
+    instance, reported as such rather than using an unproven incumbent).
 """
 import csv as csv_module
 import os
@@ -68,7 +68,7 @@ def read_root_bound(log_path: Path):
 
 
 def read_last_trace_block(stderr_path: Path):
-    """Retourne la liste [(t, value), ...] du DERNIER bloc (t repart à 1)."""
+    """Returns the list [(t, value), ...] of the LAST block (t restarts at 1)."""
     if not stderr_path.exists():
         return []
     blocks = []
@@ -89,7 +89,7 @@ def read_last_trace_block(stderr_path: Path):
 
 
 def find_t_star(trace, gnn_bound):
-    """t* = min{t : trace_value(t) <= gnn_bound}. None si jamais atteint."""
+    """t* = min{t : trace_value(t) <= gnn_bound}. None if never reached."""
     for t, v in trace:
         if v <= gnn_bound:
             return t
@@ -97,14 +97,14 @@ def find_t_star(trace, gnn_bound):
 
 
 def load_ref_optimals(ref_dir: Path):
-    """{(n,N,seed): objective} des instances résolues à l'optimum (status == OPTIMAL) :
-    REF (ref_*.csv) en priorité, sinon LD SLD (gnn_*.csv, B&B exact lui aussi) pour les
-    15 instances n = 30 que REF n'a pas résolues dans le temps imparti.
-    Jamais d'incumbent non prouvé comme substitut."""
+    """{(n,N,seed): objective} of the instances solved to optimality (status == OPTIMAL):
+    REF (ref_*.csv) first, otherwise LD SLD (gnn_*.csv, also an exact B&B) for the
+    n = 30 instances that REF did not solve within the time limit.
+    Never an unproven incumbent as a substitute."""
     optimals = {}
     if not ref_dir.exists():
         return optimals
-    for prefix in ("gnn", "ref"):   # ref écrit en dernier : prioritaire
+    for prefix in ("gnn", "ref"):   # ref written last: takes priority
         for path in ref_dir.glob(f"{prefix}_n*_N*_seed*.csv"):
             m = re.match(rf"{prefix}_n(\d+)_N(\d+)_seed(\d+)\.csv", path.name)
             if not m:
@@ -150,7 +150,7 @@ def main():
         for N in N_VALUES:
             for seed in SEEDS:
                 tag = f"n{n_items}_N{N}_seed{seed}_{formulation}"
-                # Logs de la campagne de l'article : ancien nom de formulation (v1ld = sld)
+                # Logs of the campaign of the paper: old formulation name (v1ld = sld)
                 tag_old = f"n{n_items}_N{N}_seed{seed}_{OLD_NAMES[formulation]}"
                 if not (logs_dir / f"gnn_root_{tag}.log").exists():
                     tag = tag_old
@@ -172,8 +172,8 @@ def main():
                                       optimal=optimal))
                     continue
 
-                # Sanity : la dernière valeur de la trace doit correspondre à
-                # root_bound_value affiché par le solveur (même quantité).
+                # Sanity: the last value of the trace must match
+                # the root_bound_value printed by the solver (same quantity).
                 trace_final = trace[-1][1]
                 consistent = (subgrad_root_bound is not None and
                               abs(trace_final - subgrad_root_bound) < 1e-2)
@@ -189,7 +189,7 @@ def main():
                     gap_subgrad_pct=gap_pct(trace_final, optimal),
                 ))
 
-    # ── Détail par instance ────────────────────────────────────────────────
+    # ── Per-instance detail ────────────────────────────────────────────────
     print(f"{'formulation':10} {'N':6} {'seed':5} {'optimal':>10} {'GNN_root':>10} "
           f"{'gap_GNN%':>9} {'subgrad_final':>13} {'gap_sg%':>8} "
           f"{'t_max':>6} {'t*':>8} {'cohérent':>9}")
@@ -207,7 +207,7 @@ def main():
               f"{r['trace_final']:>13.4f} {gap_sg_str:>8} "
               f"{r['t_max']:>6} {t_star_str:>8} {str(r['consistent']):>9}")
 
-    # ── Agrégation par (formulation, N) ─────────────────────────────────────
+    # ── Aggregation per (formulation, N) ────────────────────────────────────
     print("\n=== Agrégation (médiane/moyenne de t*, sur les instances non censurées) ===")
     csv_rows = []
     for formulation in FORMULATIONS:

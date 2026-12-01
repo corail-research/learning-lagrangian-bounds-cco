@@ -1,42 +1,42 @@
 #!/usr/bin/env python3
 """
-gnn_dld_sd_edit_scriptable_batched.py — Variante scriptable BATCHÉE de
-train_DLD_sd_edit.GNN, sur le modèle de gnn_sd_edit_scriptable_batched.py
-(SLD) : bloc-diagonal (B graphes empilés, topologie/poids identiques par
-construction du bucketing par n_g — cf. docstring de ce dernier fichier pour
-la justification complète, reprise ici sans modification).
+gnn_dld_sd_edit_scriptable_batched.py — Scriptable BATCHED variant of
+train_DLD_sd_edit.GNN, modeled on gnn_sd_edit_scriptable_batched.py
+(SLD): block-diagonal (B stacked graphs, topology/weights identical by
+construction of the bucketing by n_g — see the docstring of the latter file for
+the full justification, which applies here unchanged).
 
-Différences avec la version SLD batchée :
-  - NODE_DIM=6 fixe (pas 7*m+5) — pas de paramètre `m` au constructeur,
-    seulement à l'exécution (comme le modèle non-batché DLD).
-  - Un pooling de plus (contrainte j, en plus de item k et scénario i) —
-    donc `m` doit être passé au forward, en plus de n_g/B.
-  - Ordre des nœuds dans UN graphe : i*(m*n_g) + j*n_g + k (k le plus
-    rapide, cf. train_DLD_sd_edit.py::build_graph). Comme n_g, m ET N_z
-    sont IDENTIQUES pour tous les graphes du batch (même raison que pour
-    n_g côté SLD : bucketing par n_g implique m/N_z fixes puisque
-    l'instance en cours de résolution est la même), un simple
-    `.view(B, n_z, m, n_g, dim)` suffit pour regrouper les nœuds par
-    (scénario, contrainte, item) sur tout le batch d'un coup — pas besoin
-    de l'arithmétique d'index (bincount/local_idx) du forward non-batché
-    (qui gère un PyG Batch hétérogène générique).
-  - Rescale par c_scale/(N*m) au lieu de c_scale/N (cf. lagrangian_dld :
-    p_ij = 1/(N*m), l'échelle naturelle de λ[i,j,k]).
+Differences with the batched SLD version:
+  - NODE_DIM=6 fixed (not 7*m+5) — no `m` parameter in the constructor,
+    only at run time (as in the non-batched DLD model).
+  - One more pooling (constraint j, in addition to item k and scenario i) —
+    so `m` must be passed to forward, in addition to n_g/B.
+  - Node order within ONE graph: i*(m*n_g) + j*n_g + k (k the
+    fastest, see train_DLD_sd_edit.py::build_graph). Since n_g, m AND N_z
+    are IDENTICAL for all the graphs of the batch (same reason as for
+    n_g on the SLD side: bucketing by n_g implies fixed m/N_z since
+    the instance being solved is the same), a simple
+    `.view(B, n_z, m, n_g, dim)` is enough to group the nodes by
+    (scenario, constraint, item) over the whole batch at once — no need
+    for the index arithmetic (bincount/local_idx) of the non-batched forward
+    (which handles a generic heterogeneous PyG Batch).
+  - Rescaling by c_scale/(N*m) instead of c_scale/N (see lagrangian_dld:
+    p_ij = 1/(N*m), the natural scale of λ[i,j,k]).
 
-Mêmes noms de paramètres que train_DLD_sd_edit.GNN → load_state_dict
-(strict=True) fonctionne directement depuis le checkpoint de production
-(aucun réentraînement requis pour valider le batching).
+Same parameter names as train_DLD_sd_edit.GNN → load_state_dict
+(strict=True) works directly from the production checkpoint
+(no retraining needed to validate the batching).
 
-forward(X, edge_index, edge_weight, context, n_g, m, B) :
-  X            : (B*V, 6)         — V = N_z * m * n_g, V identique pour tous les B
-  edge_index   : (2, B*E)         — topologie dupliquée B fois avec offset b*V
-  edge_weight  : (B*E,)           — poids dupliqués B fois (identiques par construction)
-  context      : (B, 9)           — un contexte distinct par graphe du batch
-  n_g, m, B    : int              — partagés par construction (bucketing par n_g)
-  retour       : lam (B*V,) brut, NON mis à l'échelle par c_scale/(N*m)
-                 (comme GNNSdEditScriptableBatched pour SLD — le rescale
-                 reste à la charge de l'appelant C++, qui connaît c_scale/N/m
-                 par nœud B&B et pas seulement au moment du forward).
+forward(X, edge_index, edge_weight, context, n_g, m, B):
+  X            : (B*V, 6)         — V = N_z * m * n_g, V identical for all B
+  edge_index   : (2, B*E)         — topology duplicated B times with offset b*V
+  edge_weight  : (B*E,)           — weights duplicated B times (identical by construction)
+  context      : (B, 9)           — one distinct context per graph of the batch
+  n_g, m, B    : int              — shared by construction (bucketing by n_g)
+  returns      : raw lam (B*V,), NOT scaled by c_scale/(N*m)
+                 (as GNNSdEditScriptableBatched for SLD — the rescaling
+                 is left to the C++ caller, which knows c_scale/N/m
+                 per B&B node and not only at forward time).
 """
 from __future__ import annotations
 
@@ -55,19 +55,19 @@ from gnn.mkp.gnn_sld_scriptable import GatedGraphConvScriptable  # noqa: E402
 
 class GNNDLDSdEditScriptableBatched(nn.Module):
     """
-    Port batché de train_DLD_sd_edit.GNN. Identique architecturalement —
-    seule la mécanique de pooling (3 vues au lieu de 2) gagne une dimension B.
-    Pas de paramètre `m` au constructeur (NODE_DIM=6 fixe, cf. docstring de
-    module) — `m` n'intervient qu'au forward, comme dans le modèle non-batché.
+    Batched port of train_DLD_sd_edit.GNN. Architecturally identical —
+    only the pooling mechanics (3 views instead of 2) gain a B dimension.
+    No `m` parameter in the constructor (NODE_DIM=6 fixed, see the module
+    docstring) — `m` only appears in forward, as in the non-batched model.
     """
 
     def __init__(self, hidden: int = 128, use_max_pool: bool = True):
         super().__init__()
         self.hidden = hidden
         self.use_max_pool = use_max_pool
-        # Attributs d'instance (pas des attributs de classe) : requis pour que
-        # TorchScript les reconnaisse (cf. GNNSdEditScriptableBatched, SLD,
-        # même convention).
+        # Instance attributes (not class attributes): required for
+        # TorchScript to recognize them (see GNNSdEditScriptableBatched, SLD,
+        # same convention).
         self.NODE_DIM = 6
         self.CONTEXT_DIM = 9
 
@@ -109,13 +109,13 @@ class GNNDLDSdEditScriptableBatched(nn.Module):
         h2 = self.norm2(self.conv2(h1, edge_index, edge_weight)) + h1
         h_v = self.proj(h2)                                        # (B*V, 2h)
 
-        # Ordre des nœuds : i*(m*n_g) + j*n_g + k → reshape direct, pas de
-        # bincount/index arithmetic (cf. docstring de module).
+        # Node order: i*(m*n_g) + j*n_g + k → direct reshape, no
+        # bincount/index arithmetic (see the module docstring).
         h_v_5d = h_v.view(B, n_z, m, n_g, dim_last)
 
-        h_item_mean = h_v_5d.mean(2).mean(1)     # pool sur (i,j) → (B, n_g, 2h)
-        h_scen_mean = h_v_5d.mean(3).mean(2)     # pool sur (j,k) → (B, n_z, 2h)
-        h_cons_mean = h_v_5d.mean(3).mean(1)     # pool sur (i,k) → (B, m, 2h)
+        h_item_mean = h_v_5d.mean(2).mean(1)     # pool over (i,j) → (B, n_g, 2h)
+        h_scen_mean = h_v_5d.mean(3).mean(2)     # pool over (j,k) → (B, n_z, 2h)
+        h_cons_mean = h_v_5d.mean(3).mean(1)     # pool over (i,k) → (B, m, 2h)
         g_pool      = h_item_mean.mean(1)         # (B, 2h)
 
         if self.use_max_pool:

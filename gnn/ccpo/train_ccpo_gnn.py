@@ -1,48 +1,48 @@
 """
-train_ccpo_gnn.py — Boucle d'entraînement multi-instances du GNN CCPO, calquée le plus
-fidèlement possible sur gnn/mkp/train_scaled_sd_edit.py (MKP).
+train_ccpo_gnn.py — Multi-instance training loop of the CCPO GNN, modeled as
+closely as possible on gnn/mkp/train_scaled_sd_edit.py (MKP).
 
-Correspondances explicites avec MKP (mêmes noms de concepts, adaptés) :
+Explicit correspondences with MKP (same concept names, adapted):
   - discover_pairs/load_instances          -> discover_cells/load_all
-  - LazyGraphDataset + stream_reservoir     -> nos fichiers nodes_*.txt sont
-    déjà échantillonnés à la collecte (racine + 300/instance, collect/ccpo/collect_ccpo_samples.py) --
-    pas besoin d'un second reservoir sampling, mais ON GARDE la sélection
-    STRATIFIÉE par cellule (n,N) + cap sur les racines (root_frac), pour ne
-    pas biaiser vers les cellules qui ont le plus de lignes brutes.
-  - select_stratified                       -> stratified_select (même
-    politique : budget égal par cellule, racines plafonnées, round-robin sur
-    les instances pas encore touchées pour le reste).
-  - split_by_instance (80/20, seed)         -> split_by_instance (identique).
-  - DataLoader(batch_size=1) + accumulation -> même mécanisme (pas de vrai
-    torch_geometric.Batch : nos graphes ont des tailles hétérogènes -- n_free
-    ET n_scenarios_eligible varient tous les deux d'un nœud à l'autre, un
-    problème strictement PLUS sévère que le n_g uniforme supposé par le
-    pooling MKP). batch_size=32 (accumulation logique).
-  - Adam lr=3e-4, weight_decay=0            -> identique (valeurs de
-    gnn/mkp/run_train_sld.sh, pas le lr=3e-2 d'un réglage sur une seule
-    instance -- régime d'overfit différent de l'entraînement réel).
-  - LinearWarmup(10)+CosineAnnealingLR(eta_min=1e-5) -> identique.
-  - clip_grad_norm_(max_norm=0.5) PAR EXEMPLE avant accumulation -> identique
-    (choix delibéré de MKP : clip-puis-moyenne, pas moyenne-puis-clip).
-  - warmup_on_roots (régression L2 vers λ* par sous-gradient, T=50,
-    n_warmup=10, warmup_lr=1e-3) -> identique, via solve_ccpo_sld_raw
-    (nouveau binding ccpo_lagrangian_bind.cpp::solve_ccpo_sld_c, ajouté
-    spécifiquement pour cette étape).
-  - save_checkpoint (tous les epochs, keep_every=10, keep_ckpts=3)
-    -> identique.
-  - PAS de régularisation ||λ||² (ALPHA_L2=0 en production MKP), PAS de
-    pondération par profondeur (DEPTH_W0=1.0 = désactivé en production)
-    -> on garde les MÊMES défauts (0 partout), conforme à MKP.
-  - PAS de "best model" -- MKP n'en garde pas non plus, seulement le
-    checkpointing périodique + les métriques JSON à inspecter après coup.
+  - LazyGraphDataset + stream_reservoir     -> our nodes_*.txt files are
+    already sampled at collection time (root + 300/instance, collect/ccpo/collect_ccpo_samples.py) --
+    no need for a second reservoir sampling, but we KEEP the selection
+    STRATIFIED by cell (n,N) + a cap on the roots (root_frac), so as not to
+    bias towards the cells that have the most raw lines.
+  - select_stratified                       -> stratified_select (same
+    policy: equal budget per cell, capped roots, round-robin over
+    the instances not yet touched for the rest).
+  - split_by_instance (80/20, seed)         -> split_by_instance (identical).
+  - DataLoader(batch_size=1) + accumulation -> same mechanism (no real
+    torch_geometric.Batch: our graphs have heterogeneous sizes -- n_free
+    AND n_scenarios_eligible both vary from one node to the other, a
+    problem strictly MORE severe than the uniform n_g assumed by the
+    MKP pooling). batch_size=32 (logical accumulation).
+  - Adam lr=3e-4, weight_decay=0            -> identical (values of
+    gnn/mkp/run_train_sld.sh, not the lr=3e-2 of a single-instance
+    tuning -- a different overfitting regime from actual training).
+  - LinearWarmup(10)+CosineAnnealingLR(eta_min=1e-5) -> identical.
+  - clip_grad_norm_(max_norm=0.5) PER EXAMPLE before accumulation -> identical
+    (deliberate choice of MKP: clip-then-average, not average-then-clip).
+  - warmup_on_roots (L2 regression towards the subgradient λ*, T=50,
+    n_warmup=10, warmup_lr=1e-3) -> identical, through solve_ccpo_sld_raw
+    (new binding ccpo_lagrangian_bind.cpp::solve_ccpo_sld_c, added
+    specifically for this step).
+  - save_checkpoint (every epoch, keep_every=10, keep_ckpts=3)
+    -> identical.
+  - NO ||λ||² regularization (ALPHA_L2=0 in MKP production), NO
+    depth weighting (DEPTH_W0=1.0 = disabled in production)
+    -> we keep the SAME defaults (0 everywhere), as in MKP.
+  - NO "best model" -- MKP does not keep one either, only the
+    periodic checkpointing + the JSON metrics to inspect afterwards.
 
-Différence assumée (pas dans MKP) : garde-fou explicite sur les évaluations
-Lagrangiennes NaN (sous-problème résiduel prouvé infaisable : noeud profond
-structurellement infaisable meme a lambda=0) -- un exemple
-NaN est ignoré (ni backward ni comptage dans le batch logique), jamais un
-loss NaN silencieusement propagé dans optimizer.step(). MKP n'a pas ce
-problème sous la même forme (filtré en amont au chargement) mais CCPO peut légitimement produire un residual sous-pb
-infaisable indépendant de lambda à n'importe quelle profondeur.
+Deliberate difference (not in MKP): explicit safeguard on NaN Lagrangian
+evaluations (residual subproblem proven infeasible: deep node
+structurally infeasible even at lambda=0) -- a NaN
+example is skipped (neither backward nor counted in the logical batch), never a
+NaN loss silently propagated into optimizer.step(). MKP does not have this
+problem in the same form (filtered upstream at load time) but CCPO can legitimately produce a residual subproblem
+that is infeasible independently of lambda at any depth.
 """
 
 from __future__ import annotations
@@ -63,14 +63,14 @@ from pathlib import Path
 import numpy as np
 import torch
 
-# CORRECTIF : ulimit -t (3600s de temps CPU CUMULE, pas de temps
-# mural) sur ce cluster partage -- deja rencontre pour la generation de
-# donnees (BLAS/OpenMP). Les variables d'environnement
-# OMP_NUM_THREADS=1 etc. passees au lancement ne suffisent apparemment pas a
-# contraindre tout le pool de threads interne de torch -- fixe explicitement
-# ici, AVANT tout usage de torch, pour eviter que le process ne soit tue
-# silencieusement vers ~30 min (temps CPU cumule sur plusieurs threads
-# atteignant 3600s bien avant 3600s de temps mural).
+# FIX: ulimit -t (3600 s of CUMULATIVE CPU time, not wall-clock
+# time) on shared clusters -- already met for data
+# generation (BLAS/OpenMP). The environment variables
+# OMP_NUM_THREADS=1 etc. passed at launch apparently do not suffice to
+# constrain the whole internal thread pool of torch -- set explicitly
+# here, BEFORE any use of torch, so that the process is not killed
+# silently after ~30 min (cumulative CPU time over several threads
+# reaching 3600 s well before 3600 s of wall-clock time).
 torch.set_num_threads(1)
 torch.set_num_interop_threads(1)
 
@@ -86,7 +86,7 @@ from ccpo_lagrangian_autograd import (ccpo_lagrangian, evaluate_ccpo_lagrangian_
 
 
 # ═════════════════════════════════════════════════════════════════════════
-# Découverte + chargement des cellules (n,N)
+# Discovery + loading of the (n,N) cells
 # ═════════════════════════════════════════════════════════════════════════
 
 @dataclass
@@ -126,8 +126,8 @@ def load_all(data_dir: Path, node_suffix: str = "") -> dict[tuple[int, int], Cel
 
 
 # ═════════════════════════════════════════════════════════════════════════
-# Sélection stratifiée (budget égal par cellule, racines plafonnées) --
-# même politique que select_stratified() côté MKP.
+# Stratified selection (equal budget per cell, capped roots) --
+# same policy as select_stratified() on the MKP side.
 # ═════════════════════════════════════════════════════════════════════════
 
 @dataclass(frozen=True)
@@ -136,7 +136,7 @@ class Example:
     N: int
     instance_id: int
     depth: int
-    node_idx: int  # index dans nodes_by_instance[instance_id]
+    node_idx: int  # index in nodes_by_instance[instance_id]
 
 
 def stratified_select(cells: dict[tuple[int, int], CellData], target_graphs: int,
@@ -163,7 +163,7 @@ def stratified_select(cells: dict[tuple[int, int], CellData], target_graphs: int
 
         remaining = budget_per_cell - len(kept_roots)
         touched_by_root = {ex.instance_id for ex in kept_roots}
-        # Round-robin : priorise les instances pas encore touchées par une racine.
+        # Round-robin: gives priority to the instances not yet touched by a root.
         inst_order = sorted(non_roots_by_inst.keys(),
                              key=lambda i: (i in touched_by_root, rng.random()))
         pools = {i: non_roots_by_inst[i][:] for i in inst_order}
@@ -197,7 +197,7 @@ def split_by_instance(examples: list[Example], train_frac: float,
 
 
 # ═════════════════════════════════════════════════════════════════════════
-# Construction d'un exemple (graphe + tout ce qu'il faut pour évaluer L(λ))
+# Construction of one example (graph + everything needed to evaluate L(λ))
 # ═════════════════════════════════════════════════════════════════════════
 
 def instance_scales(inst: CCPOInstanceRecord) -> tuple[float, float]:
@@ -212,15 +212,15 @@ def instance_scales(inst: CCPOInstanceRecord) -> tuple[float, float]:
     return c_scale, sigma_scale
 
 
-# Configuration du graphe : version des features et mode de poids d'arêtes.
-# Défauts = comportement d'origine (v1, poids Σ stockés mais ignorés si use_edge_weight=False).
-# main() la fixe d'après --feat_version/--edge_mode ; les scripts de diagnostic qui
-# chargent un checkpoint v2 doivent appeler configure_graph_from_args(ckpt["args"]).
+# Graph configuration: feature version and edge weight mode.
+# Defaults = original behavior (v1, Σ weights stored but ignored if use_edge_weight=False).
+# main() sets it from --feat_version/--edge_mode; the diagnostic scripts that
+# load a v2 checkpoint must call configure_graph_from_args(ckpt["args"]).
 GRAPH_CFG = {"feat_version": 1, "edge_mode": "sigma"}
-# Device du MODÈLE (--device) : le calcul du Lagrangien (C++/ctypes)
-# reste toujours sur CPU ; seuls le forward/backward du GNN vont sur DEVICE.
+# Device of the MODEL (--device): the computation of the Lagrangian (C++/ctypes)
+# always stays on CPU; only the forward/backward of the GNN go to DEVICE.
 DEVICE = torch.device("cpu")
-# Threads OpenMP PAR évaluation du Lagrangien (--omp_threads) : 0 = séquentiel.
+# OpenMP threads PER Lagrangian evaluation (--omp_threads): 0 = sequential.
 EVAL_OMP = 0
 
 
@@ -238,11 +238,11 @@ def resolve_edge_mode(args: dict) -> str:
 def configure_graph_from_args(args: dict) -> None:
     GRAPH_CFG["feat_version"] = int(args.get("feat_version", 1))
     em = resolve_edge_mode(args)
-    GRAPH_CFG["edge_mode"] = "sigma" if em == "none" else em  # "none" : poids ignorés par le modèle
+    GRAPH_CFG["edge_mode"] = "sigma" if em == "none" else em  # "none": weights ignored by the model
 
 
 def model_from_args(args: dict) -> CCPOGNN:
-    """CCPOGNN correspondant à ckpt["args"] (anciens checkpoints -> configuration d'origine)."""
+    """CCPOGNN matching ckpt["args"] (old checkpoints -> original configuration)."""
     from ccpo_graph import node_dim_for
     em = resolve_edge_mode(args)
     return CCPOGNN(node_dim=node_dim_for(int(args.get("feat_version", 1))), hidden=int(args["hidden"]),
@@ -251,8 +251,8 @@ def model_from_args(args: dict) -> CCPOGNN:
 
 
 def build_from_example(cells: dict[tuple[int, int], CellData], ex: Example):
-    """Retourne (graph, ri, order, infeasible_u8) ou None si le nœud est une
-    feuille (aucune variable libre) -- rien à prédire, cf. reconstruct_residual_instance."""
+    """Returns (graph, ri, order, infeasible_u8) or None if the node is a
+    leaf (no free variable) -- nothing to predict, see reconstruct_residual_instance."""
     cell = cells[(ex.n, ex.N)]
     inst = cell.instances[ex.instance_id]
     node = cell.nodes_by_instance[ex.instance_id][ex.node_idx]
@@ -267,7 +267,7 @@ def build_from_example(cells: dict[tuple[int, int], CellData], ex: Example):
 
 
 # ═════════════════════════════════════════════════════════════════════════
-# Checkpointing -- identique en esprit à save_checkpoint/find_latest_checkpoint (MKP)
+# Checkpointing -- identical in spirit to save_checkpoint/find_latest_checkpoint (MKP)
 # ═════════════════════════════════════════════════════════════════════════
 
 def ckpt_path(out_dir: Path, run_name: str, epoch: int) -> Path:
@@ -275,9 +275,9 @@ def ckpt_path(out_dir: Path, run_name: str, epoch: int) -> Path:
 
 
 def _atomic_torch_save(obj, path: Path) -> None:
-    """Ecriture atomique : fichier temporaire dans le MEME dossier puis
-    os.replace. Un job tue pendant l'ecriture laisse au pire un .tmp orphelin,
-    jamais un checkpoint tronque sous le nom final ."""
+    """Atomic write: temporary file in the SAME folder, then
+    os.replace. A job killed during the write leaves at worst an orphan .tmp,
+    never a truncated checkpoint under the final name."""
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "wb") as f:
         torch.save(obj, f)
@@ -310,24 +310,24 @@ def find_latest_checkpoint(out_dir: Path, run_name: str) -> Path | None:
 
 
 def load_latest_valid_checkpoint(out_dir: Path, run_name: str):
-    """Charge le checkpoint le plus recent LISIBLE ; si le dernier est corrompu
-    (job tue pendant une ecriture, ancienne version non atomique), retombe sur
-    le precedent avec un avertissement. Retourne (path, ckpt) ou (None, None)."""
+    """Loads the most recent READABLE checkpoint; if the last one is corrupted
+    (job killed during a write, old non-atomic version), falls back on
+    the previous one with a warning. Returns (path, ckpt) or (None, None)."""
     for path in reversed(list_checkpoints(out_dir, run_name)):
         try:
             return path, torch.load(path, map_location="cpu")
-        except Exception as e:  # noqa: BLE001 -- fichier tronque/corrompu : on essaie le precedent
+        except Exception as e:  # noqa: BLE001 -- truncated/corrupted file: try the previous one
             print(f"[resume] ATTENTION : {path.name} illisible ({type(e).__name__}: {e}) -- "
                   f"repli sur le checkpoint precedent", flush=True)
     return None, None
 
 
-# ── Verrou anti-double-job sur un meme out_dir . ──────
-# Detection de peremption par HEARTBEAT (mtime du fichier de verrou, rafraichi par
-# un thread toutes les LOCK_BEAT_S) et NON par squeue : squeue echoue depuis un noeud
-# de calcul (constate sur Trillium, test_resume 2487466), alors que le cas normal d'un
-# verrou orphelin est un job tue par TIMEOUT/SIGKILL.
-_LOCK_RELEASE = None   # rempli par acquire_run_lock ; appele avant os._exit (qui saute atexit)
+# ── Lock against two jobs on the same out_dir. ──────
+# Staleness detected by HEARTBEAT (mtime of the lock file, refreshed by
+# a thread every LOCK_BEAT_S) and NOT by squeue: squeue fails from a compute
+# node (observed on Trillium), whereas the normal case of an
+# orphan lock is a job killed by TIMEOUT/SIGKILL.
+_LOCK_RELEASE = None   # filled by acquire_run_lock; called before os._exit (which skips atexit)
 LOCK_BEAT_S = 30
 LOCK_STALE_S = 120
 LOCK_OBSERVE_S = 45
@@ -359,11 +359,11 @@ def acquire_run_lock(out_dir: Path, run_name: str) -> None:
             age = time.time() - lock.stat().st_mtime
         except FileNotFoundError:
             continue
-        same_job = bool(me["job"]) and other.get("job") == me["job"]   # requeue du MEME job
+        same_job = bool(me["job"]) and other.get("job") == me["job"]   # requeue of the SAME job
         stale = same_job or age > LOCK_STALE_S
         if not stale:
-            # heartbeat recent : verifier qu'il progresse (un detenteur vivant rafraichit
-            # le fichier toutes les LOCK_BEAT_S ; un job tout juste tue ne le fait plus)
+            # recent heartbeat: check that it progresses (a live holder refreshes
+            # the file every LOCK_BEAT_S; a job that was just killed no longer does)
             m0 = lock.stat().st_mtime
             print(f"[lock] verrou recent ({other}, age {age:.0f}s) -- observation {LOCK_OBSERVE_S}s ...", flush=True)
             time.sleep(LOCK_OBSERVE_S)
@@ -410,14 +410,14 @@ def _intra_epoch_ckpt_path(out_dir: Path, run_name: str) -> Path:
 def save_intra_epoch_checkpoint(out_dir: Path, run_name: str, epoch: int, example_idx: int,
                                  accum_loss: float, accum_count: int, n_skipped: int,
                                  model, optimizer, extra: dict | None = None) -> None:
-    """CORRECTIF : une epoch complete (6723 exemples) peut
-    depasser le ulimit -t=3600-5400s du cluster partage avant meme de
-    terminer -- contrairement au warmup (deja resumable via cache), la
-    boucle principale ne sauvegardait qu'A LA FIN de chaque epoch complete,
-    donc une coupure en cours d'epoch perdait tout son travail, a chaque
-    fois, sans jamais pouvoir progresser (). Sauvegarde
-    intermediaire, ecrasee a chaque appel (pas d'historique, juste le
-    dernier point de reprise) -- retiree une fois l'epoch reellement finie."""
+    """FIX: a full epoch (6723 examples) can
+    exceed the ulimit -t=3600-5400 s of a shared cluster before even
+    finishing -- unlike the warm-up (already resumable through a cache), the
+    main loop only saved AT THE END of each full epoch,
+    so an interruption in the middle of an epoch lost all its work, every
+    time, without ever being able to progress. Intermediate
+    checkpoint, overwritten at each call (no history, just the
+    last restart point) -- removed once the epoch is actually finished."""
     tmp = _intra_epoch_ckpt_path(out_dir, run_name)
     tmp_new = tmp.with_suffix(".pt.tmp")
     torch.save({
@@ -426,7 +426,7 @@ def save_intra_epoch_checkpoint(out_dir: Path, run_name: str, epoch: int, exampl
         "extra": extra or {},
         "model": model.state_dict(), "optimizer": optimizer.state_dict(),
     }, tmp_new)
-    tmp_new.replace(tmp)  # ecriture atomique -- jamais de fichier a moitie ecrit si coupure ici
+    tmp_new.replace(tmp)  # atomic write -- never a half-written file if interrupted here
 
 
 def load_intra_epoch_checkpoint(out_dir: Path, run_name: str) -> dict | None:
@@ -437,7 +437,7 @@ def load_intra_epoch_checkpoint(out_dir: Path, run_name: str) -> dict | None:
 
 
 # ═════════════════════════════════════════════════════════════════════════
-# Évaluation de L(λ_GNN) pour un exemple -- coeur de la perte (auto-supervisé)
+# Evaluation of L(λ_GNN) for one example -- core of the loss (self-supervised)
 # ═════════════════════════════════════════════════════════════════════════
 
 def eval_example_loss(model: CCPOGNN, cells, ex: Example) -> torch.Tensor | None:
@@ -455,28 +455,28 @@ def eval_example_loss(model: CCPOGNN, cells, ex: Example) -> torch.Tensor | None
 
 
 # ═════════════════════════════════════════════════════════════════════════
-# Traitement PARALLELE d'un micro-batch (optimisation threading).
+# PARALLEL processing of a micro-batch (threading optimization).
 #
-# evaluate_ccpo_lagrangian_c (ccpo_lagrangian_bind.cpp) est un appel ctypes
-# vers une fonction C++ pure -- ctypes relache le GIL pendant l'appel (CPython
-# standard), donc plusieurs threads Python peuvent executer ce calcul
-# (zeta_solve, EXACT, sans budget de temps -- le vrai goulot d'etranglement
-# de tout ce projet) EN PARALLELE, sur des coeurs distincts. C'est
-# spécifiquement la partie couteuse qu'on parallelise -- le forward
-# (build_lambda_tensor) et le backward (populent model.grad, etat PARTAGE)
-# restent SEQUENTIELS pour eviter toute race condition sur les gradients.
+# evaluate_ccpo_lagrangian_c (ccpo_lagrangian_bind.cpp) is a ctypes call
+# to a pure C++ function -- ctypes releases the GIL during the call (standard
+# CPython), so several Python threads can run this computation
+# (zeta_solve, EXACT, without a time budget -- the actual bottleneck
+# of this whole project) IN PARALLEL, on distinct cores. It is
+# specifically the expensive part that is parallelized -- the forward
+# (build_lambda_tensor) and the backward (fill model.grad, SHARED state)
+# stay SEQUENTIAL to avoid any race condition on the gradients.
 #
-# Sur le noeud de connexion, torch.set_num_threads(1) etait necessaire pour
-# eviter le ulimit -t=3600s (). Sur un
-# noeud SLURM dedie (192 coeurs, aucune contention), ce garde-fou reste en
-# place pour les operations TENSORIELLES internes de torch (BLAS/OMP), mais
-# n'empeche PAS ce parallelisme manuel au niveau Python/ctypes -- ce sont
-# deux mecanismes de threading distincts.
+# On a login node, torch.set_num_threads(1) was needed to
+# avoid the ulimit -t=3600 s. On a
+# dedicated SLURM node (192 cores, no contention), this safeguard stays in
+# place for the internal TENSOR operations of torch (BLAS/OMP), but
+# does NOT prevent this manual parallelism at the Python/ctypes level -- these are
+# two distinct threading mechanisms.
 # ═════════════════════════════════════════════════════════════════════════
 
 def _prepare_example(model: CCPOGNN, cells, ex: Example):
-    """Phase 1 (sequentielle, rapide) : construit le graphe et calcule
-    lambda_GNN. Touche le modele partage -- doit rester hors thread."""
+    """Phase 1 (sequential, fast): builds the graph and computes
+    lambda_GNN. Touches the shared model -- must stay outside threads."""
     built = build_from_example(cells, ex)
     if built is None:
         return None
@@ -487,9 +487,9 @@ def _prepare_example(model: CCPOGNN, cells, ex: Example):
 
 
 def _cpp_eval_only(parts):
-    """Phase 2 (parallelisable) : le vrai calcul couteux, sans dependance a
-    l'etat partage du modele -- chaque appel travaille sur des tableaux
-    numpy locaux a cet exemple."""
+    """Phase 2 (parallelizable): the actual expensive computation, without dependence on
+    the shared state of the model -- each call works on numpy arrays
+    local to this example."""
     lam_full, ri, order, infeasible_u8, inst = parts
     lam_np = lam_full.detach().cpu().numpy().astype(np.float64)
     return evaluate_ccpo_lagrangian_raw(
@@ -504,9 +504,9 @@ def _ex_key(ex: Example) -> tuple:
 
 def compute_L0_map(cells, examples: list[Example], executor: ThreadPoolExecutor,
                     cache_path: Path) -> dict:
-    """L(lambda=0) par exemple (cache JSONL, resumable) -- la reference pour
-    mesurer l'amelioration RELATIVE du GNN (imp = (L0 - L)/|L0|) pendant
-    l'entrainement, et pour la perte relative (--loss_mode rel)."""
+    """L(lambda=0) per example (JSONL cache, resumable) -- the reference to
+    measure the RELATIVE improvement of the GNN (imp = (L0 - L)/|L0|) during
+    training, and for the relative loss (--loss_mode rel)."""
     cache: dict = {}
     if cache_path.exists():
         for line in open(cache_path):
@@ -548,25 +548,25 @@ def process_chunk_parallel(model: CCPOGNN, cells, chunk: list[Example],
                             clip_mode: str = "per_example", l0_map: dict | None = None,
                             loss_mode: str = "abs", rel_scale: float = 8.5,
                             hinge_beta: float = 0.0):
-    """Traite un micro-batch : forward sequentiel -> evaluations C++ EN
-    PARALLELE (GIL relache pendant chaque appel ctypes) -> backward sequentiel
-    (theoreme de l'enveloppe : dL/dlam = subgrad deja calcule cote C++).
+    """Processes a micro-batch: sequential forward -> C++ evaluations IN
+    PARALLEL (GIL released during each ctypes call) -> sequential backward
+    (envelope theorem: dL/dlam = subgrad already computed on the C++ side).
 
-    clip_mode  :
-      "per_example" (defaut, comme MKP train_scaled_sd_edit.py:924-948) : le
-          gradient de CHAQUE exemple est ecrete individuellement puis somme ;
-          l'appelant divise par count.
-      "accumulated" (ancien comportement 23/09 -> 02/10, CONSERVE pour
-          l'ablation) : clip_grad_norm_ sur le CUMUL apres chaque exemple.
-    loss_mode (ablation) :
-      "abs" : poids 1/c_scale (comportement d'origine : perte L/c_scale).
-      "rel" : perte relative rel_scale*(L-L0)/|L0| (L0 = L(lambda=0)), avec
-          garde-fou : poids x(1+hinge_beta) quand L > L0 (borne pire que ne rien
-          faire). rel_scale ~ 8.5 = L0/c_scale moyen, pour garder une echelle de
-          gradient comparable a "abs" vis-a-vis de max_norm.
+    clip_mode:
+      "per_example" (default, as in MKP train_scaled_sd_edit.py:924-948): the
+          gradient of EACH example is clipped individually, then summed;
+          the caller divides by count.
+      "accumulated" (older behavior, KEPT for the
+          ablation): clip_grad_norm_ on the CUMULATED gradient after each example.
+    loss_mode (ablation):
+      "abs": weight 1/c_scale (original behavior: loss L/c_scale).
+      "rel": relative loss rel_scale*(L-L0)/|L0| (L0 = L(lambda=0)), with a
+          safeguard: weight x(1+hinge_beta) when L > L0 (bound worse than doing
+          nothing). rel_scale ~ 8.5 = mean L0/c_scale, to keep a gradient scale
+          comparable to "abs" with respect to max_norm.
 
-    Retourne un dict : loss_sum (L/c_scale), count, skipped, gn_sum, gn_max,
-    n_clipped, imp_sum (somme des (L0-L)/|L0|), n_worse (L > L0), n_imp."""
+    Returns a dict: loss_sum (L/c_scale), count, skipped, gn_sum, gn_max,
+    n_clipped, imp_sum (sum of (L0-L)/|L0|), n_worse (L > L0), n_imp."""
     params = [p for p in model.parameters()]
     prepared = []
     n_skipped = 0
@@ -630,9 +630,9 @@ def process_chunk_parallel(model: CCPOGNN, cells, chunk: list[Example],
 
 def eval_metrics(model: CCPOGNN, cells, examples: list[Example], l0_map: dict,
                  executor: ThreadPoolExecutor, infeasible_keys: set | None = None) -> dict:
-    """Amelioration relative de la borne vs L(0) sur `examples` (sans gradient),
-    par tranche de n_free : la metrique qui compte (la loss brute masque des
-    ecarts de 1-3 %)."""
+    """Relative improvement of the bound vs L(0) on `examples` (without gradient),
+    per n_free slice: the metric that matters (the raw loss hides
+    differences of 1-3 %)."""
     model.eval()
     rows = []
     with torch.no_grad():
@@ -659,8 +659,8 @@ def eval_metrics(model: CCPOGNN, cells, examples: list[Example], l0_map: dict,
             if m.any():
                 out[f"imp_{lo}-{hi}"] = (float(imp[m].mean()), float(np.mean(imp[m] < -1e-9)), int(m.sum()))
         if infeasible_keys is not None:
-            # métrique ROBUSTE = nœuds VAL dont le sous-arbre n'est PAS prouvé infaisable (force brute,
-            # --exclude_nodes) ; sur un nœud infaisable L(λ) n'est pas borné et (L0-L)/|L0| non plus.
+            # ROBUST metric = VAL nodes whose subtree is NOT proven infeasible (brute force,
+            # --exclude_nodes); on an infeasible node L(λ) is unbounded and so is (L0-L)/|L0|.
             keep = np.array([r[2] not in infeasible_keys for r in rows])
             if keep.any():
                 out["imp_mean_feas"] = float(imp[keep].mean()); out["imp_med_feas"] = float(np.median(imp[keep]))
@@ -669,18 +669,18 @@ def eval_metrics(model: CCPOGNN, cells, examples: list[Example], l0_map: dict,
 
 
 # ═════════════════════════════════════════════════════════════════════════
-# Préchauffage supervisé (régression L2 vers λ* par sous-gradient, T=warmup_T)
-# -- sur le patron de warmup_on_roots (MKP).
+# Supervised warm-up (L2 regression towards the subgradient λ*, T=warmup_T)
+# -- on the pattern of warmup_on_roots (MKP).
 # ═════════════════════════════════════════════════════════════════════════
 
 def resolve_warmup_target_mode(args) -> str:
-    """Famille de λ des cibles de préchauffage.
-      legacy : sous-gradient complet sur les N lignes (solve_ccpo_sld C++),
-               tronqué aux lignes éligibles -- historique, INCOHÉRENT avec ce
-               que le GNN peut produire (lignes infaisables à 0) ;
-      E0     : sous-gradient projeté, lignes infaisables gelées à 0 ;
-      E0c    : E0 + centrage sur E (cohérent avec --center_lam) ;
-      auto   : E0c si center_lam, sinon E0."""
+    """Family of λ of the warm-up targets.
+      legacy : full subgradient on the N rows (solve_ccpo_sld C++),
+               truncated to the eligible rows -- historical, INCONSISTENT with what
+               the GNN can produce (infeasible rows at 0);
+      E0     : projected subgradient, infeasible rows frozen at 0;
+      E0c    : E0 + centering over E (consistent with --center_lam);
+      auto   : E0c if center_lam, otherwise E0."""
     m = getattr(args, "warmup_target_mode", "legacy")
     if m == "auto":
         m = "E0c" if getattr(args, "center_lam", False) else "E0"
@@ -691,15 +691,15 @@ def resolve_warmup_target_mode(args) -> str:
 
 
 def _warmup_cache_path(out_dir: Path, run_name: str, mode: str = "legacy") -> Path:
-    # legacy : nom historique (caches existants relus tels quels) ; autres modes :
-    # suffixe -> jamais de mélange de cibles de familles différentes.
+    # legacy: historical name (existing caches reread as is); other modes:
+    # suffix -> targets of different families are never mixed.
     suffix = "" if mode == "legacy" else f"_{mode}"
     return out_dir / f"warmup_targets_{run_name}{suffix}.jsonl"
 
 
 def _load_warmup_cache(cache_path: Path) -> dict[tuple, list]:
-    """Relit les cibles lambda* deja calculees (reprise apres coupure d'un job,
-    comme curate_feasible_examples.py)."""
+    """Rereads the lambda* targets already computed (restart after a job interruption,
+    as in curate_feasible_examples.py)."""
     cache: dict[tuple, list] = {}
     if not cache_path.exists():
         return cache
@@ -737,10 +737,10 @@ def warmup_on_roots(model: CCPOGNN, cells, train_examples: list[Example], args,
     targets = []
     n_from_cache = n_computed = n_skipped = 0
     cache_file = open(cache_path, "a")
-    # les sous-gradients T=warmup_t des cibles lambda* sont
-    # independants et ctypes relache le GIL -> calcules en PARALLELE (n_workers
-    # threads) au lieu de sequentiellement (sur N=100 certains noeuds coutent des
-    # minutes : 300 cibles en serie = plusieurs heures). Ordre des cibles conserve.
+    # the T=warmup_t subgradients of the lambda* targets are
+    # independent and ctypes releases the GIL -> computed IN PARALLEL (n_workers
+    # threads) instead of sequentially (at N=100 some nodes cost
+    # minutes: 300 targets in series = several hours). Order of the targets preserved.
     pending = []   # (ex, graph, ri, key, lam_star_list|None, future|None)
     with ThreadPoolExecutor(max_workers=max(1, args.n_workers)) as pool:
         for ex in eligible:
@@ -917,8 +917,8 @@ def main():
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    acquire_run_lock(out_dir, args.run_name)   # refuse de demarrer si un autre job actif utilise ce out_dir
-    for stale in out_dir.glob("*.pt.tmp"):      # ecritures interrompues d'un job precedent
+    acquire_run_lock(out_dir, args.run_name)   # refuse to start if another active job uses this out_dir
+    for stale in out_dir.glob("*.pt.tmp"):      # interrupted writes of a previous job
         stale.unlink(missing_ok=True)
 
     cells = load_all(Path(args.data_dir), node_suffix=args.node_suffix)
@@ -935,9 +935,9 @@ def main():
         print(f"[split] --train_use_frac {args.train_use_frac} : train reduit a {len(train_examples)} "
               f"(validation inchangee : {len(val_examples)})", flush=True)
 
-    # --exclude_nodes : retire de la PERTE (train seulement) les nœuds dont le sous-arbre est prouvé
-    # infaisable (statut "infeasible" de find_infeasible_nodes.py). La VAL reste IDENTIQUE (comparabilité entre runs) ;
-    # la métrique robuste imp_mean_feas l'évalue sans ces nœuds.
+    # --exclude_nodes: removes from the LOSS (training only) the nodes whose subtree is proven
+    # infeasible (status "infeasible" of find_infeasible_nodes.py). VAL stays IDENTICAL (comparability across runs);
+    # the robust metric imp_mean_feas evaluates it without these nodes.
     INFEAS_KEYS = None
     if args.exclude_nodes:
         INFEAS_KEYS = set()
@@ -953,8 +953,8 @@ def main():
               f"{len(train_examples)}{' (métrique seulement, perte inchangée)' if args.exclude_metric_only else ''} ; "
               f"VAL inchangée ({n_val_inf} infaisables sur {len(val_examples)})", flush=True)
 
-    # nœuds faisables supplémentaires (train seulement). Ajoutés APRÈS stratified_select/split, en fin de
-    # liste par instance : sélection, VAL et clés (n, N, inst, idx) des nœuds de base inchangées.
+    # additional feasible nodes (training only). Added AFTER stratified_select/split, at the end of
+    # the per-instance list: selection, VAL and keys (n, N, inst, idx) of the base nodes unchanged.
     if args.extra_nodes_dir:
         val_inst = {(e.n, e.N, e.instance_id) for e in val_examples}
         n_extra = 0
@@ -1016,7 +1016,7 @@ def main():
 
     latest, ckpt = load_latest_valid_checkpoint(out_dir, args.run_name)
     intra = load_intra_epoch_checkpoint(out_dir, args.run_name)
-    # la rotation (keep_ckpts) doit continuer a purger les anciens checkpoints apres reprise
+    # the rotation (keep_ckpts) must keep purging the old checkpoints after a restart
     saved = [pth for pth in list_checkpoints(out_dir, args.run_name)
              if int(pth.stem.split("_ep")[-1]) % args.keep_every != 0]
     if latest is not None:
@@ -1026,10 +1026,10 @@ def main():
         history = ckpt["history"]
         start_epoch = ckpt["epoch"] + 1
         if "scheduler" in ckpt:
-            # restauration EXACTE de l'etat du scheduler. Avant,
-            # on le re-parcourait a la main (scheduler.step() x (start_epoch-1)) APRES
-            # avoir charge l'optimiseur : avec LinearLR/SequentialLR (formules recursives
-            # sur group['lr']) le lr de l'epoch rejouee pouvait etre faux.
+            # EXACT restoration of the scheduler state. Previously,
+            # it was replayed by hand (scheduler.step() x (start_epoch-1)) AFTER
+            # loading the optimizer: with LinearLR/SequentialLR (recursive formulas
+            # on group['lr']) the lr of the replayed epoch could be wrong.
             scheduler.load_state_dict(ckpt["scheduler"])
         else:
             for _ in range(start_epoch - 1):
@@ -1045,10 +1045,10 @@ def main():
             print(f"[warmup_only] poids sauvegardes dans {out_dir / 'warmup_init.pt'}", flush=True)
             return
 
-    # Reprise EN COURS D'EPOCH (cf. save_intra_epoch_checkpoint) : ne
-    # s'applique que si elle correspond a l'epoch qu'on est sur le point de
-    # commencer (sinon obsolete -- ex. checkpoint complet d'epoch plus
-    # recent deja charge ci-dessus, on l'ignore).
+    # Restart IN THE MIDDLE OF AN EPOCH (see save_intra_epoch_checkpoint): only
+    # applies if it matches the epoch about to
+    # start (otherwise obsolete -- e.g. a more recent full epoch checkpoint
+    # already loaded above; it is ignored).
     if intra is not None and intra["epoch"] == start_epoch:
         print(f"[resume] reprise en cours d'epoch {start_epoch} a l'exemple "
               f"{intra['example_idx']}/{len(train_examples)}", flush=True)
@@ -1057,10 +1057,10 @@ def main():
     else:
         intra = None
 
-    # L(lambda=0) de reference (cache JSONL) pour les exemples d'entrainement et
-    # d'evaluation -- sert a la metrique d'amelioration relative ET a --loss_mode rel.
-    # tire depuis val_examples (deja melange) et NON depuis eval_examples,
-    # plafonne par --eval_sample (60 dans l'ablation -> metrique sur 60 noeuds au lieu de 300)
+    # Reference L(lambda=0) (JSONL cache) for the training and
+    # evaluation examples -- used by the relative improvement metric AND by --loss_mode rel.
+    # drawn from val_examples (already shuffled) and NOT from eval_examples,
+    # capped by --eval_sample (60 in the ablation -> metric on 60 nodes instead of 300)
     metrics_examples = val_examples[:args.metrics_sample]
     with ThreadPoolExecutor(max_workers=max(1, args.n_workers)) as ex0:
         l0_map = compute_L0_map(cells, train_examples + metrics_examples, ex0,
@@ -1068,9 +1068,9 @@ def main():
 
     for epoch in range(start_epoch, args.n_epochs + 1):
         model.train()
-        # Ordre DETERMINISTE (seed derivee de epoch) -- indispensable pour
-        # qu'une reprise en cours d'epoch puisse sauter exactement le meme
-        # prefixe d'exemples deja traites ().
+        # DETERMINISTIC order (seed derived from the epoch) -- required so that
+        # a restart in the middle of an epoch can skip exactly the same
+        # prefix of already processed examples.
         epoch_examples = list(train_examples)
         random.Random(args.model_seed * 1000 + epoch).shuffle(epoch_examples)
 
@@ -1086,9 +1086,9 @@ def main():
             accum_loss = 0.0
             accum_count = 0
             n_skipped = 0
-        intra = None  # ne s'applique qu'a la toute premiere epoch de cette execution
-        # statistiques d'epoch (normes de gradient avant ecretage, amelioration vs L0) :
-        # restaurees apres une reprise en milieu d'epoch pour que le log reste exact
+        intra = None  # only applies to the very first epoch of this run
+        # epoch statistics (gradient norms before clipping, improvement vs L0):
+        # restored after a restart in the middle of an epoch so that the log stays exact
         gn_sum_ep = ex_restore.get("gn_sum_ep", 0.0); gn_max_ep = ex_restore.get("gn_max_ep", 0.0)
         n_clip_ep = ex_restore.get("n_clip_ep", 0)
         imp_sum_ep = ex_restore.get("imp_sum_ep", 0.0); n_worse_ep = ex_restore.get("n_worse_ep", 0)
@@ -1097,9 +1097,9 @@ def main():
         t_ep0 = time.perf_counter()
         t_fwd_ep = t_wait_ep = t_bwd_ep = 0.0
 
-        # Micro-batchs de taille batch_size : forward+backward sequentiels,
-        # evaluations C++ (le vrai cout) EN PARALLELE sur n_workers threads
-        # (GIL relache pendant l'appel ctypes). n_workers=1 -> comportement sequentiel d'origine.
+        # Micro-batches of size batch_size: sequential forward+backward,
+        # C++ evaluations (the actual cost) IN PARALLEL on n_workers threads
+        # (GIL released during the ctypes call). n_workers=1 -> original sequential behavior.
         with ThreadPoolExecutor(max_workers=max(1, args.n_workers)) as executor:
             n_chunks_done = 0
             for idx in range(start_idx, len(epoch_examples), args.batch_size):
@@ -1132,11 +1132,11 @@ def main():
                     print(f"  [epoch {epoch}] checkpoint intermediaire a l'exemple "
                           f"{chunk_end}/{len(epoch_examples)}", flush=True)
 
-        # (plus de "reliquat de batch" a gerer ici : chaque chunk ci-dessus
-        # fait deja son propre optimizer.step(), cf. boucle parallele)
+        # (no more "batch remainder" to handle here: each chunk above
+        # already does its own optimizer.step(), see the parallel loop)
 
-        # Epoch reellement terminee : le checkpoint intra-epoch n'a plus lieu
-        # d'etre (le checkpoint complet ci-dessous prend le relais).
+        # Epoch actually finished: the intra-epoch checkpoint is no longer
+        # needed (the full checkpoint below takes over).
         intra_path = _intra_epoch_ckpt_path(out_dir, args.run_name)
         intra_path.unlink(missing_ok=True)
 
@@ -1169,7 +1169,7 @@ def main():
         if epoch % args.eval_every == 0 or epoch == args.n_epochs:
             model.eval()
             with torch.no_grad():
-                pass  # build_lambda_tensor a besoin d'autograd pour la reconstruction
+                pass  # build_lambda_tensor needs autograd for the reconstruction
             eval_losses = []
             for ex in eval_examples:
                 loss = eval_example_loss(model, cells, ex)
@@ -1193,7 +1193,7 @@ def main():
 
     print("Entraînement termine.", flush=True)
     if _LOCK_RELEASE is not None:
-        _LOCK_RELEASE()   # os._exit saute atexit : liberer le verrou explicitement
+        _LOCK_RELEASE()   # os._exit skips atexit: release the lock explicitly
     os._exit(0)
 
 

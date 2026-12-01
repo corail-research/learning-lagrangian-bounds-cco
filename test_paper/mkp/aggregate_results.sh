@@ -1,8 +1,8 @@
 #!/bin/bash
-# test_paper/mkp/aggregate_results.sh — Concatène les CSV par instance (une ligne chacun,
-# écrits par parse_result.py) d'un dossier de résultats en un seul CSV avec en-tête.
+# test_paper/mkp/aggregate_results.sh — Concatenates the per-instance CSVs (one line each,
+# written by parse_result.py) of a results folder into a single CSV with a header.
 #
-# Usage (depuis la racine du dépôt) :
+# Usage (from the repository root):
 #   bash test_paper/mkp/aggregate_results.sh test_paper/mkp/sld/results > sld_results.csv
 #   bash test_paper/mkp/aggregate_results.sh test_paper/mkp/sld/results ref_ > ref_results.csv
 

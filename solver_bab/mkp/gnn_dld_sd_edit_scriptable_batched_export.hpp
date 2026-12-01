@@ -1,11 +1,11 @@
 #pragma once
 /*
- * gnn_dld_sd_edit_scriptable_batched_export.hpp — Export TorchScript
- * one-shot (fork python, mis en cache) du module BATCHÉ DLD
- * (gnn/mkp/gnn_dld_sd_edit_scriptable_batched.py). Miroir de
- * gnn_sd_edit_scriptable_batched_export.hpp (SLD), suffixe de cache
- * distinct (.dld_scripted_batched.pt) — ne touche jamais aux fichiers
- * d'export SLD.
+ * gnn_dld_sd_edit_scriptable_batched_export.hpp — One-shot TorchScript export
+ * (python fork, cached) of the BATCHED DLD module
+ * (gnn/mkp/gnn_dld_sd_edit_scriptable_batched.py). Mirror of
+ * gnn_sd_edit_scriptable_batched_export.hpp (SLD), distinct cache suffix
+ * (.dld_scripted_batched.pt) — never touches the SLD export
+ * files.
  */
 
 #include <cstring>

@@ -10,14 +10,14 @@ MKPDLDProblem::MKPDLDProblem(Vec1d c, Vec1d p, Vec3d A, Vec2d b, double epsilon)
     m_ = static_cast<int>(b_[0].size());
 }
 
-// θ_j : max sans contrainte — identique à solve_theta_i_max (j ignoré)
+// θ_j: unconstrained max — identical to solve_theta_i_max (j ignored)
 std::pair<double, Vec1d>
 MKPDLDProblem::solve_theta(int /*j*/, const Vec1d& cost) const
 {
     return solve_theta_i_max(cost);
 }
 
-// ζ_{i,j} : 0/1 knapsack exact à une contrainte A[i][j] x ≤ b[i][j]
+// ζ_{i,j}: exact 0/1 knapsack with a single constraint A[i][j] x ≤ b[i][j]
 std::pair<double, Vec1d>
 MKPDLDProblem::solve_zeta(int i, int j, const Vec1d& cost) const
 {

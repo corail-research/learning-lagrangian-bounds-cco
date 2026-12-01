@@ -1,12 +1,12 @@
 #!/bin/bash
-# test_paper/ccpo/sanity_check.sh — Contrôle rapide de la chaîne CCPO sur une instance (n = 8, N = 100, idx 100 ;
-# quelques secondes par bras) : REF, LD0 et LD avec les réglages de la campagne, puis comparaison du statut, de l'optimum
-# et du nombre de nœuds avec les résultats de l'article (results/ref, results/ld0, results/ld).
-# REF et LD0 ne dépendent d'aucun calcul flottant du réseau : leurs nœuds doivent coïncider exactement. Pour LD, le forward sur
-# CPU au lieu du GPU de l'article peut changer λ au dernier bit, donc l'arbre : seul un écart d'optimum est une erreur.
+# test_paper/ccpo/sanity_check.sh — Quick check of the CCPO pipeline on one instance (n = 8, N = 100, idx 100;
+# a few seconds per arm): REF, LD0 and LD with the campaign settings, then comparison of the status, the optimum
+# and the node count with the results of the paper (results/ref, results/ld0, results/ld).
+# REF and LD0 do not depend on any floating-point computation of the network: their nodes must coincide exactly. For LD, the forward on
+# CPU instead of the GPU of the paper can change λ in the last bit, hence the tree: only a difference in the optimum is an error.
 #
-# Depuis la racine du dépôt (sur un nœud de calcul, ou un nœud de connexion pour ce seul test court) :
-#   bash test_paper/ccpo/sanity_check.sh            # DEVICE=cpu par défaut
+# From the repository root (on a compute node, or on a login node for this short test only):
+#   bash test_paper/ccpo/sanity_check.sh            # DEVICE=cpu by default
 #   DEVICE=cuda bash test_paper/ccpo/sanity_check.sh
 
 set -uo pipefail
@@ -14,11 +14,11 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO"
 BIN="$REPO/build/solver_bab/bab_ccpo"
 source env/modules_trillium.sh
-# Build CUDA (repéré au stub NVSHMEM) : bibliothèques CUDA nécessaires même avec DEVICE=cpu
+# CUDA build (detected through the NVSHMEM stub): CUDA libraries needed even with DEVICE=cpu
 [[ -e "$REPO/build/solver_bab/libnvshmem_host.so.3" ]] && source env/setup_gpu_env.sh
 TD="$REPO/test_paper/ccpo"
 FORWARD_DEVICE="${DEVICE:-cpu}"
-source "$TD/campaign_config.env"   # réglages de la campagne (dont DEVICE=cuda, remplacé ci-dessous)
+source "$TD/campaign_config.env"   # campaign settings (including DEVICE=cuda, replaced below)
 DEVICE=$FORWARD_DEVICE
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 
@@ -31,7 +31,7 @@ CCPO_ZETA_SCIP=0 "$BIN" "$EP" "$TL" feas > "$OUT/ref.log" 2>&1
 "$BIN" "$EP" "$TL" gnn "$T_ROOT" "$T_NODE" "$K" "$OMP_NUM_THREADS" "$MODEL" "$TORCH_THREADS" "$DEVICE" > "$OUT/ld.log" 2>&1
 
 fail=0
-check() {  # mode log résultat_article nœuds_stricts
+check() {  # mode log paper_result strict_nodes
     local got want
     got=$(python3 "$TD/parse_result.py" "$1" 8 100 100 7000900100 "$2" | cut -d, -f8,9,11)
     want=$(cut -d, -f8,9,11 "$3")

@@ -1,9 +1,9 @@
 #!/bin/bash
-# test_paper/ccpo/gnn_vs_subgrad/run_gnn.sh — phase 1 de t* (GPU, courte) : à la racine de chacune des 120 instances,
-# λ prédit par le GNN (modèle ep57, forward CUDA, graphe et forward du B&B batché, batch de taille 1), puis L(λ) ;
-# pré-chauffage exclu, médiane de REPS appels. λ est écrit dans $OUT/lambda/ pour la phase 2. Un seul job pour les 120
-# instances ; celles déjà faites sont sautées (relancer le job suffit).
-# Soumettre depuis la racine du dépôt, sur un nœud de connexion GPU (Trillium : trig-login01) :
+# test_paper/ccpo/gnn_vs_subgrad/run_gnn.sh — phase 1 of t* (GPU, short): at the root of each of the 120 instances,
+# λ predicted by the GNN (ep57 model, CUDA forward, graph and forward of the batched B&B, batch of size 1), then L(λ);
+# warm-up excluded, median of REPS calls. λ is written to $OUT/lambda/ for phase 2. A single job for the 120
+# instances; those already done are skipped (resubmitting the job is enough).
+# Submit from the repository root, on a GPU login node (Trillium: trig-login01):
 #   sbatch -o "$SCRATCH/slurm_tstar_gnn_%j.out" test_paper/ccpo/gnn_vs_subgrad/run_gnn.sh
 #SBATCH --account=def-qcappart
 #SBATCH --job-name=ccpo_tstar_gnn

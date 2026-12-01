@@ -1,14 +1,14 @@
 /*
- * gnn_sd_edit_native.cpp — Implémentation (cf. gnn_sd_edit_native.hpp).
+ * gnn_sd_edit_native.cpp — Implementation (see gnn_sd_edit_native.hpp).
  *
- * Inférence via TorchScript (torch::jit::script::Module) sur le graphe sd_edit
- * (cf. .hpp). Le calcul de L1(λ) (lagrangian_sld_cpp) ne lit que
- * A_g/b_res_g/c_g/lam, jamais la topologie du graphe.
+ * Inference through TorchScript (torch::jit::script::Module) on the sd_edit graph
+ * (see the .hpp). The computation of L1(λ) (lagrangian_sld_cpp) only reads
+ * A_g/b_res_g/c_g/lam, never the topology of the graph.
  *
- * ζ (solve_zeta_batch, bnb_solver.cpp, #pragma omp parallel for sur les
- * scénarios) est appelé à l'identique : cette fonction ne reçoit que
- * (N_z, m, n_g, cost, A, b_res, x_out) ; il est parallélisé par OpenMP sur
- * les scénarios (OpenMP::OpenMP_CXX lié via mkp_bab_core).
+ * ζ (solve_zeta_batch, bnb_solver.cpp, #pragma omp parallel for over the
+ * scenarios) is called unchanged: this function only receives
+ * (N_z, m, n_g, cost, A, b_res, x_out); it is parallelized with OpenMP over
+ * the scenarios (OpenMP::OpenMP_CXX linked through mkp_bab_core).
  */
 
 #include "gnn_sd_edit_native.hpp"
@@ -38,16 +38,15 @@ extern "C" void solve_zeta_batch(int N_z, int m, int n_g, const double* cost,
 
 namespace {
 
-// ── Templates d'arêtes précalculés UNE FOIS (à la construction de
-//    GNNSdEditNative, pas à chaque nœud) — arêtes vectorisées
-//    (compare_ref_gnn_sdedit_*.sh).
+// ── Edge templates precomputed ONCE (at the construction of
+//    GNNSdEditNative, not at each node) — vectorized edges.
 //
-// item_i1/i2[s]  : paires d'items (k1<k2) pour n_g==s (clique intra-scénario,
-//                  IDENTIQUE à la variante homogène) — s ne prend que n+1
-//                  valeurs possibles au total.
-// scen_idx       : arange(1, N_z) précalculé — les scénarios i>0, chacun relié
-//                  UNE SEULE FOIS au scénario 0 (étoile, pas une clique) — cf.
-//                  différence avec sc_i1/sc_i2 (triu complet) côté homogène.
+// item_i1/i2[s]  : item pairs (k1<k2) for n_g==s (intra-scenario clique,
+//                  IDENTICAL to the homogeneous variant) — s only takes n+1
+//                  possible values in total.
+// scen_idx       : precomputed arange(1, N_z) — the scenarios i>0, each linked
+//                  ONLY ONCE to scenario 0 (star, not a clique) — see the
+//                  difference with sc_i1/sc_i2 (full triu) on the homogeneous side.
 struct EdgeTemplates {
     std::vector<torch::Tensor> item_i1, item_i2;
     torch::Tensor scen_idx;
@@ -65,19 +64,19 @@ struct EdgeTemplates {
     }
 };
 
-// ── Construction vectorisée des arêtes (templates + broadcast torch) ────────
-// Remplace les boucles C++ scalaires + push_back de l'ancienne version — mêmes
-// arêtes/poids (ordre différent, sans conséquence : un ensemble d'arêtes non
-// ordonné pour un GNN à agrégation par scatter/gather), produits directement
-// sur `device`.
+// ── Vectorized construction of the edges (templates + torch broadcast) ───────
+// Replaces the scalar C++ loops + push_back of the old version — same
+// edges/weights (different order, without consequence: an unordered set of edges
+// for a GNN with scatter/gather aggregation), produced directly
+// on `device`.
 std::pair<torch::Tensor, torch::Tensor> build_edges_vectorized(
     int n_g, int N_z, const EdgeTemplates& tpl, torch::Device device)
 {
     auto opts_i64 = torch::TensorOptions().dtype(torch::kInt64).device(device);
     auto opts_f32 = torch::TensorOptions().dtype(torch::kFloat32).device(device);
 
-    // item_varies : clique complète par scénario, poids 1/n_g — identique à
-    // la variante homogène.
+    // item_varies: complete clique per scenario, weight 1/n_g — identical to
+    // the homogeneous variant.
     torch::Tensor ii_src = torch::empty({0}, opts_i64), ii_dst = torch::empty({0}, opts_i64),
                   ii_w   = torch::empty({0}, opts_f32);
     if (n_g >= 2) {
@@ -91,12 +90,12 @@ std::pair<torch::Tensor, torch::Tensor> build_edges_vectorized(
         ii_w   = torch::full({ii_src.size(0)}, 1.0f / n_g, opts_f32);
     }
 
-    // scenario_varies : ÉTOILE ancrée au scénario 0 (PAS une clique), poids
-    // 1.0 — seule différence avec la variante homogène.
+    // scenario_varies: STAR centered on scenario 0 (NOT a clique), weight
+    // 1.0 — the only difference with the homogeneous variant.
     torch::Tensor ss_src = torch::empty({0}, opts_i64), ss_dst = torch::empty({0}, opts_i64),
                   ss_w   = torch::empty({0}, opts_f32);
     if (N_z >= 2) {
-        auto item_off  = torch::arange(n_g, opts_i64);                 // ancre = scénario 0
+        auto item_off  = torch::arange(n_g, opts_i64);                 // center = scenario 0
         auto spoke_off = tpl.scen_idx * n_g;                            // [N_z-1]
         auto fwd_src   = item_off.unsqueeze(0).expand({N_z - 1, n_g}).flatten();
         auto fwd_dst   = (spoke_off.unsqueeze(1) + item_off.unsqueeze(0)).flatten();
@@ -110,21 +109,21 @@ std::pair<torch::Tensor, torch::Tensor> build_edges_vectorized(
     return {edge_index, edge_weight};
 }
 
-// ── build_graph (port de gnn.mkp.train_SLD_sd_edit.build_graph) ────────
-// z_mask est toujours "libre" dans notre usage B&B (le more() C++ appelant ne
-// fixe jamais aucun scénario) — même hypothèse que la variante homogène.
-// N_z = N, n_fixed_z1 = 0 en conséquence.
+// ── build_graph (port of gnn.mkp.train_SLD_sd_edit.build_graph) ────────
+// z_mask is always "free" in our B&B use (the calling C++ more() never
+// fixes any scenario) — same assumption as the homogeneous variant.
+// N_z = N, n_fixed_z1 = 0 accordingly.
 struct BuiltGraph {
     torch::Tensor X, edge_index, edge_weight, context;
     Vec3d A_g; Vec2d b_res_g; Vec1d c_g;
     int n_g, N_z, N, n_fixed_z1;
     double c_scale;
-    // Diagnostic : part du temps de
-    // construction passée dans le calcul des features de nœuds vs dans la
-    // génération des index/poids d'arêtes — jusqu'ici jamais peuplée pour
-    // cette variante (t_graph_features_s/t_graph_edges_s restaient à 0 dans
-    // toutes les sorties sd_edit), alors que la construction d'arêtes
-    // scalaire était probablement un poste de coût non négligeable.
+    // Diagnostic: share of the construction
+    // time spent computing the node features vs
+    // generating the edge indices/weights — previously never filled for
+    // this variant (t_graph_features_s/t_graph_edges_s stayed at 0 in
+    // all sd_edit outputs), whereas the scalar edge construction
+    // was probably a non-negligible cost item.
     double t_features_s = 0.0, t_edges_s = 0.0;
 };
 
@@ -229,11 +228,11 @@ BuiltGraph build_graph_cpp(int n, int m, int N, const Vec1d& c, const Vec3d& A, 
     auto t_features_done = std::chrono::steady_clock::now();
     g.t_features_s = std::chrono::duration<double>(t_features_done - t_build_start).count();
 
-    // ── Arêtes (vectorisées torch — cf. EdgeTemplates/build_edges_vectorized
-    //    ci-dessus) : item_varies = clique complète par scénario (poids
-    //    1/n_g, identique à la variante homogène) ; scenario_varies = ÉTOILE
-    //    ancrée au scénario 0 (poids 1.0), seule différence avec la variante
-    //    homogène — cf. gnn/mkp/train_SLD_sd_edit.py:265-277.
+    // ── Edges (torch-vectorized — see EdgeTemplates/build_edges_vectorized
+    //    above): item_varies = complete clique per scenario (weight
+    //    1/n_g, identical to the homogeneous variant); scenario_varies = STAR
+    //    centered on scenario 0 (weight 1.0), the only difference with the homogeneous
+    //    variant — see gnn/mkp/train_SLD_sd_edit.py.
     auto [edge_index_v, edge_weight_v] = build_edges_vectorized(n_g, N_z, edge_tpl, device);
     g.edge_index = edge_index_v;
     g.edge_weight = edge_weight_v;
@@ -256,8 +255,8 @@ BuiltGraph build_graph_cpp(int n, int m, int N, const Vec1d& c, const Vec3d& A, 
     return g;
 }
 
-// ── lagrangian_sld (port de gnn/mkp/train_SLD_sd_edit.py::lagrangian_sld) ────────────
-// Topologie-agnostique : ne lit que A_g/b_res_g/c_g/lam.
+// ── lagrangian_sld (port of gnn/mkp/train_SLD_sd_edit.py::lagrangian_sld) ─────────────
+// Topology agnostic: only reads A_g/b_res_g/c_g/lam.
 double lagrangian_sld_cpp(const torch::Tensor& lam, const BuiltGraph& g, double epsilon) {
     int N_z = g.N_z, n_g = g.n_g, m = static_cast<int>(g.A_g[0].size());
     auto lam_2d = lam.view({N_z, n_g}).to(torch::kFloat64).contiguous();
@@ -317,10 +316,10 @@ double lagrangian_sld_cpp(const torch::Tensor& lam, const BuiltGraph& g, double 
     return L1_theta - val_lam;
 }
 
-// ── Export TorchScript one-shot (fork python, mis en cache) ─────────────────
-// gnn/mkp/gnn_sld_scriptable.py est topologie-agnostique (tenseurs bruts X/edge_index/edge_weight/context),
-// donc réutilisable tel quel pour un checkpoint entraîné sur sd_edit — pas
-// de script d'export séparé nécessaire.
+// ── One-shot TorchScript export (python fork, cached) ──────────────────────
+// gnn/mkp/gnn_sld_scriptable.py is topology agnostic (raw tensors X/edge_index/edge_weight/context),
+// so it can be reused as is for a checkpoint trained on sd_edit — no
+// separate export script needed.
 bool file_exists(const std::string& p) { struct stat st; return ::stat(p.c_str(), &st) == 0; }
 double file_mtime(const std::string& p) { struct stat st; if (::stat(p.c_str(), &st) != 0) return -1.0; return static_cast<double>(st.st_mtime); }
 
@@ -358,7 +357,7 @@ struct GNNSdEditNative::Impl {
     Vec1d c; Vec3d A; Vec2d b;
     torch::Device device{torch::kCPU};
     torch::jit::script::Module module;
-    EdgeTemplates edge_templates;  // précalculés une fois
+    EdgeTemplates edge_templates;  // precomputed once
 };
 
 GNNSdEditNative::GNNSdEditNative(const std::string& checkpoint_path, const std::string& device,
@@ -401,11 +400,11 @@ double GNNSdEditNative::query(const std::vector<int8_t>& x_mask, const Vec2d& b_
     using Clock = std::chrono::steady_clock;
 
     auto t0 = Clock::now();
-    // b_res est déjà à jour (maintenu incrémentalement par l'appelant, cf.
-    // MKPSpaceSLD::b_res dans gecode_bab.hpp) — ne PLUS le recalculer ici
-    // depuis x_mask : l'ancienne version reparcourait TOUTES les variables
-    // fixées à 1 depuis la racine à chaque appel (coût croissant avec la
-    // profondeur).
+    // b_res is already up to date (maintained incrementally by the caller, see
+    // MKPSpaceSLD::b_res in gecode_bab.hpp) — NO LONGER recomputed here
+    // from x_mask: the old version rescanned ALL the variables
+    // fixed to 1 since the root at each call (cost growing with
+    // depth).
     BuiltGraph g = build_graph_cpp(impl_->n, impl_->m, impl_->N, impl_->c, impl_->A, impl_->b,
                                    x_mask, b_res, curr_cost, depth, impl_->epsilon,
                                    impl_->edge_templates, impl_->device);

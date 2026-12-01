@@ -2,16 +2,16 @@
 #include "dld_base.hpp"
 
 /*
- * MKPDLDProblem — DLDProblem pour le MKP chance-contraint.
+ * MKPDLDProblem — DLDProblem for the chance-constrained MKP.
  *
- * La décomposition DLD introduit m copies x_{i,j} par scénario i,
- * une par contrainte j.  Les sous-problèmes sont :
+ * The DLD decomposition introduces m copies x_{i,j} per scenario i,
+ * one per constraint j.  The subproblems are:
  *
- *   solve_theta(j, cost) = max_{x ∈ {0,1}^n} cost^T x          (sans contrainte)
- *   solve_zeta(i, j, cost) = 0/1 knapsack exact 1D via B&B  A[i][j] x ≤ b[i][j]
+ *   solve_theta(j, cost) = max_{x ∈ {0,1}^n} cost^T x          (unconstrained)
+ *   solve_zeta(i, j, cost) = exact 1D 0/1 knapsack through B&B  A[i][j] x ≤ b[i][j]
  *
- * Le DP exact donne ζ = ζ_entier, donc δ = θ−ζ est la vraie pénalité,
- * ce qui produit une borne L1 plus serrée qu'avec la LP fractionnaire.
+ * The exact solve gives ζ = integer ζ, so δ = θ−ζ is the true penalty,
+ * which yields a tighter L1 bound than with the fractional LP.
  */
 class MKPDLDProblem : public DLDProblem {
 public:

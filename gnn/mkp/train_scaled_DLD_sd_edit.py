@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """
-train_scaled_DLD_sd_edit.py — Entraînement du GNN DLD (graphe sd_edit) sur les
-mêmes données que SLD (data/train_base_s10 : les nœuds collectés ne dépendent
-pas de la borne).
+train_scaled_DLD_sd_edit.py — Training of the DLD GNN (sd_edit graph) on the
+same data as SLD (data/train_base_s10: the collected nodes do not depend
+on the bound).
 
-Même pipeline que train_scaled_sd_edit.py (sélection stratifiée, split par
-instance, warmup, entraînement, évaluation, reprise), avec :
-  - modèle/borne/vérification de train_DLD_sd_edit.py (λ[i,j,k], lagrangian_dld,
-    verify_dld) ;
-  - GNN() sans argument `m` (NODE_DIM = 6) ; --m reste une option CLI pour
-    retrouver les fichiers de données ;
-  - pas de --center_lam : lagrangian_dld centre déjà Λ_sum_i par scénario.
+Same pipeline as train_scaled_sd_edit.py (stratified selection, split by
+instance, warm-up, training, evaluation, restart), with:
+  - model/bound/check of train_DLD_sd_edit.py (λ[i,j,k], lagrangian_dld,
+    verify_dld);
+  - GNN() without an `m` argument (NODE_DIM = 6); --m stays a CLI option to
+    find the data files;
+  - no --center_lam: lagrangian_dld already centers Λ_sum_i per scenario.
 
-Usage :
+Usage:
     OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 python gnn/mkp/train_scaled_DLD_sd_edit.py ...
     sbatch gnn/mkp/run_train_dld.sh
 
-Lancé à la main hors SLURM, fixer OMP_NUM_THREADS à une petite valeur : sinon
-solve_zeta_batch (bnb_solver.py) parallélise chaque petit appel sur tous les
-cœurs du nœud et l'entraînement devient des centaines de fois plus lent.
+When run by hand outside SLURM, set OMP_NUM_THREADS to a small value: otherwise
+solve_zeta_batch (bnb_solver.py) parallelizes each small call over all the
+cores of the node and training becomes hundreds of times slower.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ def parse_args() -> argparse.Namespace:
         description="Entraîne GNN DLD sd_edit sur données stratifiées (n/N variés, m fixe).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    # ── Données ───────────────────────────────────────────────────────────────
+    # ── Data ──────────────────────────────────────────────────────────────────
     p.add_argument("--data_dir",    default=None,
                    help="Racine contenant train_base_s10/, train_N50/, etc. Défaut: <repo>/data/")
     p.add_argument("--out_dir",     default=None,
@@ -79,11 +79,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--train_frac",  type=float, default=0.8)
     p.add_argument("--seed",        type=int, default=42)
 
-    # ── Modèle ────────────────────────────────────────────────────────────────
+    # ── Model ─────────────────────────────────────────────────────────────────
     p.add_argument("--hidden",         type=int,   default=128)
     p.add_argument("--use_max_pool",   action="store_true")
 
-    # ── Entraînement ──────────────────────────────────────────────────────────
+    # ── Training ──────────────────────────────────────────────────────────────
     p.add_argument("--n_epochs",    type=int,   default=100)
     p.add_argument("--batch_size",  type=int,   default=32,
                    help="Accumulation de gradient sur ce nb de graphes (PAS un vrai batch "
@@ -108,7 +108,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--depth_alpha", type=float, default=0.0,
                    help="Exposant du poids par depth : w=(depth+1)^alpha.")
 
-    # ── Warmup supervisé (roots train seulement) ──────────────────────────────
+    # ── Supervised warm-up (training roots only) ──────────────────────────────
     p.add_argument("--n_warmup",    type=int,   default=10,
                    help="Epochs de warmup supervisé L2 sur λ* (graphes n≤warmup_max_n). 0 = désactivé.")
     p.add_argument("--warmup_lr",   type=float, default=1e-3)
@@ -116,7 +116,7 @@ def parse_args() -> argparse.Namespace:
                    help="Itérations sous-gradient pour générer λ* cibles.")
     p.add_argument("--warmup_max_n",type=int,   default=20)
 
-    # ── Évaluation & infrastructure ───────────────────────────────────────────
+    # ── Evaluation & infrastructure ───────────────────────────────────────────
     p.add_argument("--eval_sample", type=int,   default=400)
     p.add_argument("--eval_mixed",  action="store_true")
     p.add_argument("--eval_every",  type=int,   default=5)
@@ -125,7 +125,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--run_tag",     type=str,   default="")
     p.add_argument("--device",      default="auto", choices=["auto", "cpu", "cuda"])
 
-    # ── Figure qualité ────────────────────────────────────────────────────────
+    # ── Quality figure ────────────────────────────────────────────────────────
     p.add_argument("--skip_quality",  action="store_true")
     p.add_argument("--quality_T",     type=int,   default=100)
     p.add_argument("--eval_sg_T",     type=int,   default=50)
@@ -135,8 +135,8 @@ def parse_args() -> argparse.Namespace:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Chargement multi-N / multi-n — identique à train_scaled_sd_edit.py (format
-# de données partagé avec SLD, indépendant de la borne)
+# Multi-N / multi-n loading — identical to train_scaled_sd_edit.py (data
+# format shared with SLD, independent of the bound)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def discover_pairs(
@@ -280,7 +280,7 @@ def load_and_merge(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Sélection stratifiée / split — identiques à train_scaled_sd_edit.py
+# Stratified selection / split — identical to train_scaled_sd_edit.py
 # ─────────────────────────────────────────────────────────────────────────────
 
 def select_stratified(
@@ -377,7 +377,7 @@ def split_by_instance(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Warmup supervisé (roots train seulement)
+# Supervised warm-up (training roots only)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def warmup_on_roots(
@@ -386,7 +386,7 @@ def warmup_on_roots(
     args: argparse.Namespace,
     device: torch.device,
 ) -> None:
-    """Warmup L2 sur λ* sous-gradient (verify_dld), sur les graphes train n <= warmup_max_n."""
+    """L2 warm-up on the subgradient λ* (verify_dld), on the training graphs with n <= warmup_max_n."""
     root_recs = [r for r in train_ds.raw_records
                  if r.get("n_orig", 0) <= args.warmup_max_n]
     if not root_recs:
@@ -403,12 +403,12 @@ def warmup_on_roots(
     t0 = time.perf_counter()
     lam_targets = []
     for g in graphs:
-        g.cpu()  # in-place dans PyG
+        g.cpu()  # in place in PyG
         _, lam_star = verify_dld(g, T=args.warmup_T, return_lam=True)
         lam_targets.append(
             torch.tensor(lam_star.astype(np.float32).flatten(),
                          dtype=torch.float32, device=device))
-        g.to(device)  # remettre sur GPU après verify
+        g.to(device)  # back on GPU after verify
     print(f"[warmup] Cibles prêtes en {time.perf_counter()-t0:.1f}s  "
           f"|λ*|_mean={np.mean([t.abs().mean().item() for t in lam_targets]):.4f}")
 
@@ -446,7 +446,7 @@ def warmup_on_roots(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Évaluation
+# Evaluation
 # ─────────────────────────────────────────────────────────────────────────────
 
 def compute_l1_zero(graphs: list, device: torch.device) -> np.ndarray:
@@ -457,7 +457,7 @@ def compute_l1_zero(graphs: list, device: torch.device) -> np.ndarray:
 
 
 def eval_epoch(graphs, l1_zeros, model, device):
-    """Retourne (l1_mean, t2_mean, pct_better) sur les graphes eval."""
+    """Returns (l1_mean, t2_mean, pct_better) on the eval graphs."""
     model.eval()
     l1_vals, t2_vals, n_better = [], [], 0
     with torch.no_grad():
@@ -475,7 +475,7 @@ def eval_epoch(graphs, l1_zeros, model, device):
 
 
 def eval_loss_epoch(graphs, model, device):
-    """Loss normalisée (même formule que train, sans depth_w0) sur les graphes eval."""
+    """Normalized loss (same formula as in training, without depth_w0) on the eval graphs."""
     model.eval()
     total = 0.0
     with torch.no_grad():
@@ -560,7 +560,7 @@ def main() -> None:
     device = (torch.device("cuda" if torch.cuda.is_available() else "cpu")
               if args.device == "auto" else torch.device(args.device))
 
-    # ── 1. Découverte des fichiers ─────────────────────────────────────────────
+    # ── 1. File discovery ──────────────────────────────────────────────────────
     log("Découverte des données ...")
     pairs = discover_pairs(data_root, args.n_list, args.n_scens, args.m)
     if not pairs:
@@ -574,7 +574,7 @@ def main() -> None:
     instances, all_records = load_and_merge(pairs, args.reservoir_k, args.seed)
     log(f"  {len(instances)} instances  {len(all_records)} records bruts")
 
-    # ── 3. Sélection stratifiée ────────────────────────────────────────────────
+    # ── 3. Stratified selection ────────────────────────────────────────────────
     selected = select_stratified(all_records, args.target_graphs, args.root_frac, args.seed)
     all_ds   = LazyGraphDataset(instances, selected)
 
@@ -589,7 +589,7 @@ def main() -> None:
             by_d[r["depth"]] += 1
         log(f"  {label} par depth: {dict(sorted(by_d.items()))}")
 
-    # ── 5. Ensemble d'évaluation ────────────────────────────────────────────────
+    # ── 5. Evaluation set ──────────────────────────────────────────────────────
     if args.eval_mixed:
         eval_recs = select_stratified(test_ds.raw_records, args.eval_sample, args.root_frac, args.seed)
         eval_desc = f"{len(eval_recs)} graphes test (même méthode que train)"
@@ -617,7 +617,7 @@ def main() -> None:
         g.to(device)
     log(f"  fait en {time.time()-t0_sg:.1f}s  mean L1_sg(T={args.eval_sg_T}) = {np.mean(l1_sg_eval):.2f}")
 
-    # ── 6. Modèle ──────────────────────────────────────────────────────────────
+    # ── 6. Model ───────────────────────────────────────────────────────────────
     model = GNN(hidden=args.hidden, use_max_pool=args.use_max_pool).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr,
                                  weight_decay=args.weight_decay)
@@ -698,7 +698,7 @@ def main() -> None:
     else:
         log("Démarrage from scratch")
 
-    # ── 8. Warmup supervisé ────────────────────────────────────────────────────
+    # ── 8. Supervised warm-up ──────────────────────────────────────────────────
     if args.n_warmup > 0 and start_epoch == 1:
         warmup_on_roots(model, train_ds, args, device)
 
@@ -847,7 +847,7 @@ def main() -> None:
                 "n_eval_root": len(eval_graphs), "history": history,
             })
 
-    # ── 11. Résumé & figure ────────────────────────────────────────────────────
+    # ── 11. Summary & figure ───────────────────────────────────────────────────
     total_min = (time.time() - t_start) / 60
     log(f"Entraînement terminé en {total_min:.1f} min")
     log(f"Métriques : {metrics_path}")
@@ -878,7 +878,7 @@ def main() -> None:
         plt.close(fig)
         log(f"Figure : {fig_path}")
 
-    # ── 12. Figure qualité GNN vs sous-gradient ───────────────────────────────
+    # ── 12. GNN vs subgradient quality figure ─────────────────────────────────
     if not args.skip_quality:
         _N_COLORS = {10: "#1f77b4", 15: "#ff7f0e", 20: "#2ca02c"}
         quality_eligible = [

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-train_scaled_sd_edit.py — Entraînement du GNN SLD (graphe sd_edit) sur ~10 000
-graphes diversifiés (n=10/20, N=20/50/100, data/train_base_s10).
+train_scaled_sd_edit.py — Training of the SLD GNN (sd_edit graph) on ~10 000
+diversified graphs (n=10/20, N=20/50/100, data/train_base_s10).
 
-Modèle, borne et vérification : train_SLD_sd_edit.py. Ce script gère le
-chargement des données, la sélection stratifiée, le split train/test par
-instance, le warmup supervisé sur les racines, la boucle d'entraînement,
-l'évaluation et la reprise depuis le dernier checkpoint.
+Model, bound and check: train_SLD_sd_edit.py. This script handles
+data loading, stratified selection, the train/test split by
+instance, the supervised warm-up on the roots, the training loop,
+evaluation and restart from the last checkpoint.
 
-Usage :
-    python gnn/mkp/train_scaled_sd_edit.py --data_dir data --out_dir <dossier>
+Usage:
+    python gnn/mkp/train_scaled_sd_edit.py --data_dir data --out_dir <folder>
     sbatch gnn/mkp/run_train_sld.sh
 """
 
@@ -49,7 +49,7 @@ def parse_args() -> argparse.Namespace:
         description="Entraîne GNN SLD sd_edit sur ~10k graphes stratifiés (n=10/20, N variés).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    # ── Données ───────────────────────────────────────────────────────────────
+    # ── Data ──────────────────────────────────────────────────────────────────
     p.add_argument("--data_dir",    default=None,
                    help="Racine contenant train_base_s10/, train_N50/, etc. Défaut: <repo>/data/")
     p.add_argument("--out_dir",     default=None,
@@ -84,11 +84,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--train_frac",  type=float, default=0.8)
     p.add_argument("--seed",        type=int, default=42)
 
-    # ── Modèle ────────────────────────────────────────────────────────────────
+    # ── Model ─────────────────────────────────────────────────────────────────
     p.add_argument("--hidden",         type=int,   default=128)
     p.add_argument("--use_max_pool",   action="store_true")
 
-    # ── Entraînement ──────────────────────────────────────────────────────────
+    # ── Training ──────────────────────────────────────────────────────────────
     p.add_argument("--n_epochs",    type=int,   default=100)
     p.add_argument("--batch_size",  type=int,   default=32)
     p.add_argument("--lr",          type=float, default=3e-4)
@@ -116,7 +116,7 @@ def parse_args() -> argparse.Namespace:
                    help="Exposant du poids par depth : w=(depth+1)^alpha. "
                         "0=uniforme ; <0=favorise la racine. Remplacé par depth_w0 si depth_w0>1.")
 
-    # ── Warmup supervisé (roots train seulement) ──────────────────────────────
+    # ── Supervised warm-up (training roots only) ──────────────────────────────
     p.add_argument("--n_warmup",    type=int,   default=10,
                    help="Epochs de warmup supervisé L2 sur λ* (tous graphes n≤warmup_max_n). 0 = désactivé.")
     p.add_argument("--warmup_lr",   type=float, default=1e-3)
@@ -127,7 +127,7 @@ def parse_args() -> argparse.Namespace:
                         "n=20 (le B&B C++ rend n=20 assez rapide, contrairement à "
                         "l'ancien B&B Python).")
 
-    # ── Évaluation & infrastructure ───────────────────────────────────────────
+    # ── Evaluation & infrastructure ───────────────────────────────────────────
     p.add_argument("--eval_sample", type=int,   default=400,
                    help="Nombre max de graphes test pour l'éval gap.")
     p.add_argument("--eval_mixed",  action="store_true",
@@ -139,7 +139,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--run_tag",     type=str,   default="")
     p.add_argument("--device",      default="auto", choices=["auto", "cpu", "cuda"])
 
-    # ── Figure qualité ────────────────────────────────────────────────────────
+    # ── Quality figure ────────────────────────────────────────────────────────
     p.add_argument("--skip_quality",  action="store_true",
                    help="Ne pas calculer la figure qualité GNN vs sous-gradient en fin d'entraînement.")
     p.add_argument("--quality_T",     type=int,   default=100,
@@ -162,18 +162,18 @@ def discover_pairs(
     m: int,
 ) -> list[tuple[Path, Path, int, int]]:
     """
-    Retourne [(inst_file, nodes_file, n_val, N_val)] pour chaque combinaison
-    (n, N) de n_list × n_scens disponible sur disque. Deux layouts supportés,
-    essayés dans cet ordre :
+    Returns [(inst_file, nodes_file, n_val, N_val)] for each combination
+    (n, N) of n_list × n_scens available on disk. Two layouts supported,
+    tried in this order:
 
-      1. train_base_s10/instances_n{n}_m{m}_N{N}.txt — nouveau layout (un seul
-         dossier, N dans le nom de fichier), utilisé pour n=10/20 × N=20/50/100.
-      2. train_N{N}/instances_n{n}_m{m}.txt (train_base_s30/ si N=500) —
-         ancien layout, un dossier par N.
+      1. train_base_s10/instances_n{n}_m{m}_N{N}.txt — new layout (a single
+         folder, N in the file name), used for n=10/20 × N=20/50/100.
+      2. train_N{N}/instances_n{n}_m{m}.txt (train_base_s30/ if N=500) —
+         old layout, one folder per N.
 
-    Contrairement à avant, la même liste n_scens s'applique à TOUS les n de
-    n_list (avant, seul n=10 balayait plusieurs N ; n!=10 était figé à
-    N=500) — nécessaire pour scaler n=10 ET n=20 sur N=20/50/100.
+    Unlike before, the same n_scens list applies to ALL the n of
+    n_list (before, only n=10 swept several N; n!=10 was fixed at
+    N=500) — needed to scale n=10 AND n=20 over N=20/50/100.
     """
     pairs = []
     for n in sorted(n_list):
@@ -195,9 +195,9 @@ def discover_pairs(
 
 
 def _parse_full_node_record(line: str, inst: dict) -> dict | None:
-    """Parse complet d'une ligne nodes_*.txt (formats B et C, cf. load_raw_nodes
-    dans train_SLD_sd_edit.py — logique dupliquée ici volontairement pour ne
-    pas toucher ce module partagé par les autres scripts diag)."""
+    """Full parsing of a nodes_*.txt line (formats B and C, see load_raw_nodes
+    in train_SLD_sd_edit.py — logic deliberately duplicated here so as not
+    to touch that module, shared by the other diagnostic scripts)."""
     vals = [float(x) for x in line.split(",")]
     inst_id   = int(vals[0])
     depth     = int(vals[1])
@@ -229,21 +229,21 @@ def stream_reservoir_by_instance(
     rng: random.Random,
 ) -> tuple[list, list]:
     """
-    Un seul passage sur nodes_file, jamais tronqué : chaque instance a une
-    chance égale d'être représentée, quelle que soit sa position dans le
-    fichier (contrairement à une troncature par nb de lignes, cf. --reservoir_k
-    dans parse_args).
+    A single pass over nodes_file, never truncated: each instance has an
+    equal chance of being represented, whatever its position in the
+    file (unlike a truncation by number of lines, see --reservoir_k
+    in parse_args).
 
-    - Racines (depth=0) : toutes gardées (une par instance, peu nombreuses).
-    - Non-racines : au plus `reservoir_k` par instance, par reservoir
-      sampling classique (algo R) — échantillon uniforme parmi TOUTES les
-      occurrences de cette instance dans le fichier, pas seulement les
-      premières rencontrées.
+    - Roots (depth=0): all kept (one per instance, few of them).
+    - Non-roots: at most `reservoir_k` per instance, by classic reservoir
+      sampling (algorithm R) — uniform sample among ALL the
+      occurrences of this instance in the file, not only the
+      first ones met.
 
-    Le parsing complet (numpy x_mask/z_mask) n'est fait que pour les lignes
-    effectivement retenues par le reservoir ; les lignes rejetées ne coûtent
-    que deux int() (inst_id, depth) — nécessaire pour rester praticable sur
-    des fichiers de plusieurs millions de lignes.
+    The full parsing (numpy x_mask/z_mask) is only done for the lines
+    actually kept by the reservoir; rejected lines only cost
+    two int() (inst_id, depth) — needed to stay practical on
+    files of several million lines.
     """
     roots: list = []
     reservoirs: dict[int, list] = {}
@@ -277,18 +277,18 @@ def stream_reservoir_by_instance(
             c   = seen_non_root[inst_id]
             cur = reservoirs.get(inst_id)
             if cur is None or len(cur) < reservoir_k:
-                # Encore en phase de remplissage — un enregistrement invalide
-                # (rec=None, ex. nœud sans item/scénario libre) ne compte pas
-                # comme un slot rempli, on continue à essayer sur les lignes
-                # suivantes de cette instance plutôt que de planter sur un
-                # index qui n'existe pas encore.
+                # Still in the filling phase — an invalid record
+                # (rec=None, e.g. node without a free item/scenario) does not count
+                # as a filled slot; we keep trying on the following lines
+                # of this instance rather than crashing on an
+                # index that does not exist yet.
                 rec = _parse_full_node_record(line, inst)
                 if rec is not None:
                     reservoirs.setdefault(inst_id, []).append(rec)
             else:
-                # Réservoir plein (taille reservoir_k) : remplacement classique
-                # (algo R). `c` inclut les lignes invalides déjà vues — légère
-                # approximation si elles sont fréquentes, négligeable sinon.
+                # Full reservoir (size reservoir_k): classic replacement
+                # (algorithm R). `c` includes the invalid lines already seen — a slight
+                # approximation if they are frequent, negligible otherwise.
                 j = rng.randint(1, c)
                 if j <= reservoir_k:
                     rec = _parse_full_node_record(line, inst)
@@ -305,11 +305,11 @@ def load_and_merge(
     seed: int,
 ) -> tuple[dict, list]:
     """
-    Charge les (inst_file, nodes_file) de toutes les paires par reservoir
-    sampling (stream_reservoir_by_instance, un seul passage par fichier —
-    voit TOUTES les instances, pas seulement un préfixe du fichier),
-    renumérote les inst_ids pour éviter les collisions, annote chaque record
-    avec n_orig et N_orig.
+    Loads the (inst_file, nodes_file) of all pairs by reservoir
+    sampling (stream_reservoir_by_instance, a single pass per file —
+    sees ALL the instances, not only a prefix of the file),
+    renumbers the inst_ids to avoid collisions, annotates each record
+    with n_orig and N_orig.
     """
     rng = random.Random(seed)
     merged_instances: dict = {}
@@ -345,7 +345,7 @@ def load_and_merge(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Sélection stratifiée
+# Stratified selection
 # ─────────────────────────────────────────────────────────────────────────────
 
 def select_stratified(
@@ -355,27 +355,27 @@ def select_stratified(
     seed: int,
 ) -> list:
     """
-    Budget réparti à PARTS ÉGALES entre les combinaisons (n_orig, N_orig)
-    présentes dans all_records — pas proportionnellement à leur volume brut,
-    qui reflète un budget de collecte (combien d'instances on a eu le temps
-    de résoudre), pas une importance relative entre (n, N).
+    Budget split in EQUAL PARTS among the combinations (n_orig, N_orig)
+    present in all_records — not in proportion to their raw volume,
+    which reflects a collection budget (how many instances there was time
+    to solve), not a relative importance between (n, N).
 
-    Dans chaque combinaison :
-      - racines (depth=0) plafonnées à `root_frac * budget_combo` — avant,
-        TOUTES les racines étaient gardées inconditionnellement, ce qui
-        représente ~50k+ racines sur les données actuelles (5x un
-        target_graphs=10k), écrasant silencieusement le budget demandé et
-        biaisant massivement vers un état jamais revisité en B&B réel (la
-        racine n'est appelée qu'une fois par instance, contre des milliers
-        de fois pour les nœuds profonds) ;
-      - non-racines échantillonnées par round-robin PAR INSTANCE (pas par
-        depth comme avant) : un enregistrement aléatoire par instance et par
-        tour, en priorisant les instances pas encore utilisées pour une
-        racine. Ça (a) préserve la distribution de depth telle que collectée
-        (chaque instance apporte son propre mélange, agrégé ça approxime la
-        fréquence de visite d'un vrai B&B, contrairement à un quota uniforme
-        par depth) et (b) maximise le nombre d'instances distinctes
-        représentées — pas de "racine + tous ses sous-nœuds".
+    Within each combination:
+      - roots (depth=0) capped at `root_frac * budget_combo` — previously,
+        ALL roots were kept unconditionally, which
+        amounts to ~50k+ roots on the current data (5x a
+        target_graphs=10k), silently overriding the requested budget and
+        biasing massively towards a state never revisited in an actual B&B (the
+        root is called only once per instance, versus thousands
+        of times for the deep nodes);
+      - non-roots sampled by round-robin PER INSTANCE (not per
+        depth as before): one random record per instance and per
+        round, giving priority to the instances not yet used for a
+        root. This (a) preserves the depth distribution as collected
+        (each instance brings its own mix; aggregated, this approximates the
+        visit frequency of an actual B&B, unlike a uniform quota
+        per depth) and (b) maximizes the number of distinct instances
+        represented — no "root + all its subnodes".
     """
     rng = random.Random(seed)
 
@@ -406,8 +406,8 @@ def select_stratified(
         for lst in by_inst.values():
             rng.shuffle(lst)
 
-        # Instances pas encore utilisées par une racine en premier, pour
-        # maximiser le nombre total d'instances distinctes de ce combo.
+        # Instances not yet used by a root first, to
+        # maximize the total number of distinct instances of this combo.
         inst_ids = list(by_inst.keys())
         rng.shuffle(inst_ids)
         inst_ids.sort(key=lambda i: i in used_inst_ids)
@@ -472,7 +472,7 @@ def split_by_instance(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Warmup supervisé (roots train seulement)
+# Supervised warm-up (training roots only)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def warmup_on_roots(
@@ -481,7 +481,7 @@ def warmup_on_roots(
     args: argparse.Namespace,
     device: torch.device,
 ) -> None:
-    """Warmup L2 sur λ* sous-gradient, sur tous les graphes train avec n <= warmup_max_n."""
+    """L2 warm-up on the subgradient λ*, on all training graphs with n <= warmup_max_n."""
     root_recs = [r for r in train_ds.raw_records
                  if r.get("n_orig", 0) <= args.warmup_max_n]
     if not root_recs:
@@ -498,12 +498,12 @@ def warmup_on_roots(
     t0 = time.perf_counter()
     lam_targets = []
     for g in graphs:
-        g.cpu()  # in-place dans PyG
+        g.cpu()  # in place in PyG
         _, lam_star = verify_sld(g, T=args.warmup_T, return_lam=True)
         lam_targets.append(
             torch.tensor(lam_star.astype(np.float32).flatten(),
                          dtype=torch.float32, device=device))
-        g.to(device)  # remettre sur GPU après verify
+        g.to(device)  # back on GPU after verify
     print(f"[warmup] Cibles prêtes en {time.perf_counter()-t0:.1f}s  "
           f"|λ*|_mean={np.mean([t.abs().mean().item() for t in lam_targets]):.4f}")
 
@@ -541,7 +541,7 @@ def warmup_on_roots(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Évaluation
+# Evaluation
 # ─────────────────────────────────────────────────────────────────────────────
 
 def compute_l1_zero(graphs: list, device: torch.device) -> np.ndarray:
@@ -551,7 +551,7 @@ def compute_l1_zero(graphs: list, device: torch.device) -> np.ndarray:
 
 
 def eval_epoch(graphs, l1_zeros, model, device, center_lam=False):
-    """Retourne (l1_mean, t2_mean, pct_better) sur les graphes eval."""
+    """Returns (l1_mean, t2_mean, pct_better) on the eval graphs."""
     model.eval()
     l1_vals, t2_vals, n_better = [], [], 0
     with torch.no_grad():
@@ -571,7 +571,7 @@ def eval_epoch(graphs, l1_zeros, model, device, center_lam=False):
 
 
 def eval_loss_epoch(graphs, model, device, center_lam=False):
-    """Loss normalisée (même formule que train, sans depth_w0) sur les graphes eval."""
+    """Normalized loss (same formula as in training, without depth_w0) on the eval graphs."""
     model.eval()
     total = 0.0
     with torch.no_grad():
@@ -606,7 +606,7 @@ def eval_by_n(graphs, l1_zeros, model, device, center_lam=False):
 
 
 def eval_by_depth(graphs, l1_zeros, model, device, center_lam=False):
-    """L1 et pct_better par profondeur B&B."""
+    """L1 and pct_better per B&B depth."""
     model.eval()
     by_d: dict = {}
     with torch.no_grad():
@@ -665,7 +665,7 @@ def save_history(path: Path, history: dict) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _apply_center(lam: torch.Tensor, N_z: int, n_g: int) -> torch.Tensor:
-    """λ_ik ← λ_ik − (1/N_z) Σ_i λ_ik  (centrage sur les scénarios, différentiable)."""
+    """λ_ik ← λ_ik − (1/N_z) Σ_i λ_ik  (centering over the scenarios, differentiable)."""
     lam_2d = lam.view(N_z, n_g)
     return (lam_2d - lam_2d.mean(dim=0, keepdim=True)).reshape(-1)
 
@@ -688,7 +688,7 @@ def main() -> None:
     device = (torch.device("cuda" if torch.cuda.is_available() else "cpu")
               if args.device == "auto" else torch.device(args.device))
 
-    # ── 1. Découverte des fichiers ─────────────────────────────────────────────
+    # ── 1. File discovery ──────────────────────────────────────────────────────
     log("Découverte des données ...")
     pairs = discover_pairs(data_root, args.n_list, args.n_scens, args.m)
     if not pairs:
@@ -702,7 +702,7 @@ def main() -> None:
     instances, all_records = load_and_merge(pairs, args.reservoir_k, args.seed)
     log(f"  {len(instances)} instances  {len(all_records)} records bruts")
 
-    # ── 3. Sélection stratifiée ────────────────────────────────────────────────
+    # ── 3. Stratified selection ────────────────────────────────────────────────
     selected = select_stratified(all_records, args.target_graphs, args.root_frac, args.seed)
     all_ds   = LazyGraphDataset(instances, selected)
 
@@ -718,12 +718,12 @@ def main() -> None:
             by_d[r["depth"]] += 1
         log(f"  {label} par depth: {dict(sorted(by_d.items()))}")
 
-    # ── 5. Ensemble d'évaluation : même méthode que le train, ou racines uniquement ──
-    # select_stratified appliqué au pool test (déjà séparé par instance, donc
-    # aucune fuite) — garantit que train et eval suivent EXACTEMENT la même
-    # méthodologie (budget égal par combo n×N, plafond racine, diversité par
-    # instance), sinon un écart train/eval peut refléter une différence de
-    # distribution plutôt qu'une vraie différence de généralisation.
+    # ── 5. Evaluation set: same method as training, or roots only ──
+    # select_stratified applied to the test pool (already split by instance, so
+    # no leakage) — guarantees that training and eval follow EXACTLY the same
+    # methodology (equal budget per n×N combo, root cap, diversity per
+    # instance); otherwise a train/eval gap could reflect a difference of
+    # distribution rather than an actual difference in generalization.
     if args.eval_mixed:
         eval_recs = select_stratified(test_ds.raw_records, args.eval_sample, args.root_frac, args.seed)
         eval_desc = f"{len(eval_recs)} graphes test (même méthode que train)"
@@ -751,7 +751,7 @@ def main() -> None:
         g.to(device)
     log(f"  fait en {time.time()-t0_sg:.1f}s  mean L1_sg(T={args.eval_sg_T}) = {np.mean(l1_sg_eval):.2f}")
 
-    # ── 6. Modèle ──────────────────────────────────────────────────────────────
+    # ── 6. Model ───────────────────────────────────────────────────────────────
     model = GNN(m=args.m, hidden=args.hidden,
                        use_max_pool=args.use_max_pool).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr,
@@ -792,12 +792,12 @@ def main() -> None:
         f"scheduler={sched_desc}  depth_w0={args.depth_w0}")
 
     # ── 7. Run name & auto-resume ──────────────────────────────────────────────
-    # run_name NE contient PAS n_epochs : c'est l'identité de la session
-    # d'entraînement (utilisée pour retrouver les checkpoints), pas la cible
-    # d'epochs. Avant, ep{args.n_epochs} en faisait partie — reprendre un
-    # entraînement en visant PLUS d'epochs (ex. 100 → 150) changeait le nom,
-    # find_latest_checkpoint ne retrouvait plus les checkpoints existants et
-    # repartait de zéro SILENCIEUSEMENT (pas d'erreur, juste un mauvais départ).
+    # run_name does NOT contain n_epochs: it is the identity of the training
+    # session (used to find the checkpoints), not the epoch
+    # target. Previously, ep{args.n_epochs} was part of it — resuming a
+    # training run aiming at MORE epochs (e.g. 100 → 150) changed the name,
+    # find_latest_checkpoint no longer found the existing checkpoints and
+    # restarted from scratch SILENTLY (no error, just a wrong start).
     tag = f"sdedit_scaled_n{'_'.join(str(n) for n in sorted(args.n_list))}"
     tag_suffix = f"_{args.run_tag}" if args.run_tag else ""
     run_name = (f"{tag}_lr{args.lr}_bs{args.batch_size}"
@@ -823,13 +823,13 @@ def main() -> None:
         model.load_state_dict(ckpt["model"])
         optimizer.load_state_dict(ckpt["optimizer"])
         start_epoch = ckpt["epoch"] + 1
-        # `scheduler` a déjà été (re)construit juste au-dessus avec le
-        # --n_epochs COURANT (pas restauré depuis le checkpoint) : si on
-        # reprend pour viser plus d'epochs qu'à l'origine (ex. 100 → 150),
-        # charger l'état sauvegardé recollerait sur l'ancien T_max et ferait
-        # remonter le LR au lieu de continuer sa décroissance. On "rattrape"
-        # plutôt le scheduler frais en rejouant ses pas jusqu'à start_epoch-1
-        # — la courbe suit alors la NOUVELLE cible du début à la fin.
+        # `scheduler` has already been (re)built just above with the
+        # CURRENT --n_epochs (not restored from the checkpoint): when
+        # resuming to aim at more epochs than originally (e.g. 100 → 150),
+        # loading the saved state would stick to the old T_max and make
+        # the LR go back up instead of continuing its decay. Instead, the
+        # fresh scheduler "catches up" by replaying its steps up to start_epoch-1
+        # — the curve then follows the NEW target from start to end.
         for _ in range(start_epoch - 1):
             scheduler.step()
         history     = ckpt.get("history", history)
@@ -846,7 +846,7 @@ def main() -> None:
     else:
         log("Démarrage from scratch")
 
-    # ── 8. Warmup supervisé ────────────────────────────────────────────────────
+    # ── 8. Supervised warm-up ──────────────────────────────────────────────────
     if args.n_warmup > 0 and start_epoch == 1:
         warmup_on_roots(model, train_ds, args, device)
 
@@ -998,7 +998,7 @@ def main() -> None:
                 "n_eval_root": len(eval_graphs), "history": history,
             })
 
-    # ── 11. Résumé & figure ────────────────────────────────────────────────────
+    # ── 11. Summary & figure ───────────────────────────────────────────────────
     total_min = (time.time() - t_start) / 60
     log(f"Entraînement terminé en {total_min:.1f} min")
     log(f"Métriques : {metrics_path}")
@@ -1029,7 +1029,7 @@ def main() -> None:
         plt.close(fig)
         log(f"Figure : {fig_path}")
 
-    # ── 12. Figure qualité GNN vs sous-gradient ───────────────────────────────
+    # ── 12. GNN vs subgradient quality figure ─────────────────────────────────
     if not args.skip_quality:
         _N_COLORS = {10: "#1f77b4", 15: "#ff7f0e", 20: "#2ca02c"}
         quality_eligible = [

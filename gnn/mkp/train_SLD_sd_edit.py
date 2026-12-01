@@ -1,23 +1,23 @@
 """
-train_SLD_sd_edit.py — GNN prédisant les multiplicateurs λ de la borne SLD sur CC-MKP
-(données, graphe, modèle, borne L1(λ), vérification par sous-gradient).
+train_SLD_sd_edit.py — GNN predicting the multipliers λ of the SLD bound on CC-MKP
+(data, graph, model, bound L1(λ), check by subgradient).
 
-Données (produites par collect/mkp/collect_mkp_samples.py) :
-  instances_n{n}_m{m}_N{N}.txt — une ligne par instance :
+Data (produced by collect/mkp/collect_mkp_samples.py):
+  instances_n{n}_m{m}_N{N}.txt — one line per instance:
     inst_id, m, n, N, epsilon, opt, c[n], b[N*m] (row-major), A[N*m*n] (row-major)
-  nodes_n{n}_m{m}_N{N}.txt — une ligne par nœud B&B :
-    inst_id, depth, curr_cost, x_mask[n], z_mask[N]   (2 = libre)
+  nodes_n{n}_m{m}_N{N}.txt — one line per B&B node:
+    inst_id, depth, curr_cost, x_mask[n], z_mask[N]   (2 = free)
 
-Graphe (un par nœud B&B) :
-  - Nœuds : paires (scénario libre i_idx, item libre k_idx), N_z * n_g nœuds,
-    indexés par i_idx * n_g + k_idx ; n_fixed_z1 = scénarios déjà forcés à z=1.
-  - Features : 7m + 5 par nœud (coût, poids, ratios, rang de Dantzig, capacité
-    résiduelle, statistiques par scénario et par item).
-  - Arêtes : item varie (clique par scénario, poids 1/n_g) ; scénario varie
-    (étoile ancrée au scénario 0, poids 1 — graphe « sd_edit »).
-  - Contexte : [depth, frac_fixés, tightest, curr_cost, epsilon, n_fixed_z1/N,
+Graph (one per B&B node):
+  - Nodes: pairs (free scenario i_idx, free item k_idx), N_z * n_g nodes,
+    indexed by i_idx * n_g + k_idx; n_fixed_z1 = scenarios already forced to z=1.
+  - Features: 7m + 5 per node (cost, weights, ratios, Dantzig rank, residual
+    capacity, statistics per scenario and per item).
+  - Edges: item varies (clique per scenario, weight 1/n_g); scenario varies
+    (star centered on scenario 0, weight 1 — «sd_edit» graph).
+  - Context: [depth, frac_fixed, tightest, curr_cost, epsilon, n_fixed_z1/N,
     log(n_g), log(N_z), N_z/n_g].
-  - Cible : minimiser la borne L1(λ).
+  - Target: minimize the bound L1(λ).
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ DataLoader = importlib.import_module("torch_geometric.loader").DataLoader
 from torch_geometric.nn import GatedGraphConv
 from torch_geometric.nn import global_mean_pool, global_max_pool
 
-# ── Solveur B&B C++ (optionnel, fallback Python si absent) ───────────────────
+# ── C++ B&B solver (optional, Python fallback if missing) ────────────────────
 import importlib.util as _ilu, pathlib as _pl
 _bnb_spec = _ilu.spec_from_file_location(
     "bnb_solver", _pl.Path(__file__).parent / "bnb_solver.py"
@@ -56,12 +56,12 @@ except Exception as _e:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Chargement des instances
+# Loading of the instances
 # ─────────────────────────────────────────────────────────────────────────────
 
 def load_instances(instances_file: str | Path) -> dict[int, dict]:
     """
-    Lit instances_n{n}.txt et retourne un dict {inst_id: {n,m,N,c,b,A,opt}}.
+    Reads instances_n{n}.txt and returns a dict {inst_id: {n,m,N,c,b,A,opt}}.
     b  : ndarray (N, m)
     A  : ndarray (N, m, n)
     c  : ndarray (n,)
@@ -98,45 +98,45 @@ def load_instances(instances_file: str | Path) -> dict[int, dict]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Construction du graphe pour un nœud B&B
+# Graph construction for a B&B node
 # ─────────────────────────────────────────────────────────────────────────────
 
 def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     """
-    Construit un graphe torch_geometric à partir d'une instance et d'un état
-    de nœud B&B SLD.
+    Builds a torch_geometric graph from an instance and the state of an
+    SLD B&B node.
 
-    Doit accepter un seul format de node_rec :
+    Must accept a single node_rec format:
 
-    Format B — nouveau (nodes_n10+ dans train_sld/, 5+n+N champs) :
-      x_mask[k] ∈ {0,1,2} : 0=fixé_0, 1=fixé_1, 2=libre
-      z_mask[i] ∈ {0,1,2} : 0=fixé_0, 1=fixé_1, 2=libre
-      b_res[N, m]          : recalculé depuis instances + x_mask
-      → free_z = indices où z_mask == 2
+    Format B — new (nodes_n10+ in train_sld/, 5+n+N fields):
+      x_mask[k] ∈ {0,1,2} : 0=fixed_0, 1=fixed_1, 2=free
+      z_mask[i] ∈ {0,1,2} : 0=fixed_0, 1=fixed_1, 2=free
+      b_res[N, m]          : recomputed from instances + x_mask
+      → free_z = indices where z_mask == 2
       → n_fixed_z1 = count(z_mask == 1)
 
-    Nœuds : N_z × n_g paires (scénario libre, item actif).
-    Features (7m + 5) : cf. en-tête du module.
-    Arêtes : item_varies (clique par scénario, poids 1/n_g) ;
-             scenario_varies (étoile ancrée au scénario 0, poids 1, pas une clique).
+    Nodes: N_z × n_g pairs (free scenario, active item).
+    Features (7m + 5): see the module header.
+    Edges: item_varies (clique per scenario, weight 1/n_g);
+           scenario_varies (star centered on scenario 0, weight 1, not a clique).
 
-    Retourne None si n_g == 0 ou N_z == 0.
+    Returns None if n_g == 0 or N_z == 0.
     """
     n, m, N  = inst["n"], inst["m"], inst["N"]
     c, b, A  = inst["c"], inst["b"], inst["A"]
     x_mask   = node_rec["x_mask"]   # (n,)  int8
     b_res    = node_rec["b_res"]    # (N, m)  float32
 
-    z_mask = node_rec.get("z_mask", None)   # présent seulement en format B
+    z_mask = node_rec.get("z_mask", None)   # present only in format B
 
     if z_mask is not None:
         # ── Format B : x_mask ternaire, z_mask explicite ──────────────────────
-        active_x   = np.where(x_mask == 2)[0]   # items libres (ni fixé_0 ni fixé_1)
+        active_x   = np.where(x_mask == 2)[0]   # free items (neither fixed_0 nor fixed_1)
         free_z     = np.where(z_mask == 2)[0]
         n_fixed_z1 = int((z_mask == 1).sum())
     else:
-        # ── Format A : x_mask binaire, free_z déduit de b_res ─────────────────
-        active_x   = np.where(x_mask == 0)[0]   # non-fixé-à-1
+        # ── Format A: binary x_mask, free_z derived from b_res ────────────────
+        active_x   = np.where(x_mask == 0)[0]   # not fixed to 1
         free_z     = np.where(np.all(b_res >= -1e-9, axis=1))[0]
         n_fixed_z1 = N - len(free_z)
 
@@ -145,7 +145,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     if n_g == 0 or N_z == 0:
         return None
 
-    # ── Sous-matrices : scénarios libres × items actifs ───────────────────────
+    # ── Submatrices: free scenarios × active items ────────────────────────────
     b_res_z = b_res[free_z, :]                       # (N_z, m)
     A_g     = A[np.ix_(free_z, range(m), active_x)]  # (N_z, m, n_g)
     c_g     = c[active_x]                            # (n_g,)
@@ -155,7 +155,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     c_scale     = max(float(curr_cost) + float(c_g.sum()), 1.0)
     b_orig_safe = np.maximum(b_z, 1e-9)
 
-    # ── Features des nœuds (N_z * n_g, 5m + 3) ───────────────────────────────
+    # ── Node features (N_z * n_g, 5m + 3) ────────────────────────────────────
     c_2d = np.broadcast_to(c_g[None, :], (N_z, n_g))   # (N_z, n_g)
 
     A_T    = A_g.transpose(0, 2, 1).copy()              # (N_z, n_g, m)
@@ -165,7 +165,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     f_A    = A_T / b_orig_safe[:, np.newaxis, :]                               # (N_z, n_g, m)
     f_frac = np.minimum(
         A_T / np.maximum(np.broadcast_to(bres_T, (N_z, n_g, m)), 1e-9),
-        10.0)                                                                    # (N_z, n_g, m) clippé à 10
+        10.0)                                                                    # (N_z, n_g, m) clipped at 10
     f_eff  = np.log1p(
         (c_2d[:, :, None] / c_scale) / np.maximum(f_A, 1e-9))                 # (N_z, n_g, m) log(1+eff)
 
@@ -179,9 +179,9 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     cap_frac = b_res_z / np.maximum(b_z, 1e-9)                                # (N_z, m)
     f_cap    = np.broadcast_to(cap_frac[:, None, :], (N_z, n_g, m)).copy()    # (N_z, n_g, m)
 
-    # Features scénario-niveau : min et mean de cap_frac sur les contraintes j.
-    # Même valeur pour tous les items k d'un même scénario i → le head peut
-    # différencier les λ par scénario sans dépendre du message-passing.
+    # Scenario-level features: min and mean of cap_frac over the constraints j.
+    # Same value for all items k of the same scenario i → the head can
+    # differentiate the λ per scenario without relying on message passing.
     scen_min_cap  = cap_frac.min(axis=1)                                        # (N_z,)
     scen_mean_cap = cap_frac.mean(axis=1)                                       # (N_z,)
     f_scen_min  = np.broadcast_to(
@@ -189,19 +189,19 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     f_scen_mean = np.broadcast_to(
         scen_mean_cap[:, None, None], (N_z, n_g, 1)).copy()                    # (N_z, n_g, 1)
 
-    # Features item-niveau : moyenne et écart-type de f_A sur les scénarios i.
-    # Capturent la "difficulté universelle" de l'item k dans la contrainte j,
-    # indépendamment du scénario courant.
+    # Item-level features: mean and standard deviation of f_A over the scenarios i.
+    # Capture the "universal difficulty" of item k in constraint j,
+    # independently of the current scenario.
     f_A_mean_scen = np.broadcast_to(
         f_A.mean(axis=0)[None, :, :], (N_z, n_g, m)).copy()                   # (N_z, n_g, m)
     f_A_std_scen  = np.broadcast_to(
         f_A.std(axis=0)[None, :, :],  (N_z, n_g, m)).copy()                   # (N_z, n_g, m)
 
-    # Features scénario-niveau : std et count de saturation de cap_frac sur j.
-    # Caractérisent "à quel point ce scénario est difficile à couvrir",
-    # information clé pour la sélection y* dans la borne SLD.
+    # Scenario-level features: std and saturation count of cap_frac over j.
+    # Characterize "how hard this scenario is to cover",
+    # key information for the selection y* in the SLD bound.
     cap_std_scen = cap_frac.std(axis=1)                                        # (N_z,)
-    cap_sat_scen = (cap_frac < 0.1).sum(axis=1).astype(np.float32) / m        # (N_z,) normalisé ∈[0,1]
+    cap_sat_scen = (cap_frac < 0.1).sum(axis=1).astype(np.float32) / m        # (N_z,) normalized ∈[0,1]
     f_cap_std_scen = np.broadcast_to(
         cap_std_scen[:, None, None], (N_z, n_g, 1)).copy()                    # (N_z, n_g, 1)
     f_cap_sat_scen = np.broadcast_to(
@@ -214,11 +214,11 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
          f_cap_std_scen, f_cap_sat_scen], axis=-1
     ).reshape(-1, 7 * m + 5).astype(np.float32)                                # (N_z*n_g, 7m+5)
 
-    # ── Arêtes (vectorisées) ──────────────────────────────────────────────────
+    # ── Edges (vectorized) ────────────────────────────────────────────────────
     i_all = np.arange(N_z, dtype=np.int64)
     k_all = np.arange(n_g, dtype=np.int64)
 
-    # 1. Item varie (même scénario i_idx) : poids 1/n_g
+    # 1. Item varies (same scenario i_idx): weight 1/n_g
     ki, kj   = np.triu_indices(n_g, k=1)
     i_rep    = np.repeat(i_all, len(ki))
     ki_rep   = np.tile(ki, N_z);  kj_rep = np.tile(kj, N_z)
@@ -227,10 +227,10 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     dst1     = np.concatenate([src1_b, src1_a])
     w1       = np.full(len(src1), 1.0 / n_g, dtype=np.float32)
 
-    # 2. Scénario varie (même item k_idx) : ÉTOILE, PAS une clique — chaque
-    #    scénario i>0 n'est relié qu'au scénario de référence i=0. Poids 1,
-    #    pas 1/N_z : un unique lien vers l'ancre, pas une moyenne sur N_z-1 voisins.
-    ii       = np.arange(1, N_z, dtype=np.int64)          # scénarios "rayons"
+    # 2. Scenario varies (same item k_idx): STAR, NOT a clique — each
+    #    scenario i>0 is only linked to the reference scenario i=0. Weight 1,
+    #    not 1/N_z: a single link to the center, not an average over N_z-1 neighbors.
+    ii       = np.arange(1, N_z, dtype=np.int64)          # "spoke" scenarios
     k_rep    = np.repeat(k_all, len(ii))
     ii_rep   = np.tile(ii, n_g)
     src2_a   = 0 * n_g + k_rep;   src2_b = ii_rep * n_g + k_rep   # ancre → rayon
@@ -243,7 +243,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
         dtype=torch.long)
     edge_weight = torch.tensor(np.concatenate([w1, w2]), dtype=torch.float32)
 
-    # ── Contexte (features au niveau du graphe) ───────────────────────────────
+    # ── Context (graph-level features) ────────────────────────────────────────
     depth_norm     = float(node_rec["depth"]) / max(n, 1)
     frac_fixed     = 1.0 - n_g / n
     curr_cost_norm = float(curr_cost) / c_scale
@@ -269,7 +269,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
         m             = m,
         n_fixed_z1    = n_fixed_z1,
         epsilon       = torch.tensor(float(inst["epsilon"]), dtype=torch.float32),
-        # Matrices pour le calcul de L1(λ) — scénarios libres seulement
+        # Matrices for the computation of L1(λ) — free scenarios only
         A_g     = torch.from_numpy(A_g.copy()),       # (N_z, m, n_g)
         b_res_g = torch.from_numpy(b_res_z.copy()),   # (N_z, m)
         c_g     = torch.from_numpy(c_g.copy()),       # (n_g,)
@@ -277,7 +277,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Chargement du dataset complet
+# Loading of the complete dataset
 # ─────────────────────────────────────────────────────────────────────────────
 
 def load_dataset(
@@ -286,14 +286,14 @@ def load_dataset(
     max_graphs: Optional[int] = None,
 ) -> list[pyg_data.Data]:
     """
-    Charge tous les états de nœuds B&B comme graphes PyG.
+    Loads all B&B node states as PyG graphs.
 
-    Détecte automatiquement le format :
-      Format A (ancien, 4+n+N*m champs) :
+    Detects the format automatically:
+      Format A (old, 4+n+N*m fields):
         inst_id, depth, curr_cost, violated_count, fix_ones[n], b_res[N*m]
-      Format B (5+n+N champs, bab_mkp_gecode_collect) :
+      Format B (5+n+N fields, bab_mkp_gecode_collect):
         inst_id, depth, curr_cost, ub_node, incumbent, x_mask[n]{0/1/2}, z_mask[N]{0/1/2}
-      Format C (3+n+N champs, bab_mkp_gecode_base_collect) :
+      Format C (3+n+N fields, bab_mkp_gecode_base_collect):
         inst_id, depth, curr_cost, x_mask[n]{0/1/2}, z_mask[N]{0/1/2}
     """
     instances = load_instances(instances_file)
@@ -338,7 +338,7 @@ def load_dataset(
                     "b_res":     b_res,
                 }
             elif len(vals) >= n_fmt_B and len(vals) < n_fmt_A:
-                # ── Format B : x_mask ternaire + z_mask, b_res à reconstruire ──
+                # ── Format B: ternary x_mask + z_mask, b_res to rebuild ──
                 x_mask = np.array(vals[5 : 5 + n], dtype=np.int8)
                 z_mask = np.array(vals[5 + n : 5 + n + N], dtype=np.int8)
                 fixed_to_1 = np.where(x_mask == 1)[0]
@@ -391,9 +391,9 @@ def load_raw_nodes(
     max_records: Optional[int] = None,
 ) -> tuple[dict, list]:
     """
-    Parse instances + nœuds sans construire les graphes PyG.
-    Supporte Format B (5+n+N) et Format C (3+n+N, bab_mkp_gecode_base).
-    Retourne (instances_dict, raw_records).
+    Parses instances + nodes without building the PyG graphs.
+    Supports Format B (5+n+N) and Format C (3+n+N, bab_mkp_gecode_base).
+    Returns (instances_dict, raw_records).
     """
     instances = load_instances(instances_file)
     records: list[dict] = []
@@ -449,7 +449,7 @@ def load_raw_nodes(
 
 
 class LazyGraphDataset(torch.utils.data.Dataset):
-    """Dataset PyTorch qui construit les graphes PyG à la volée."""
+    """PyTorch dataset that builds the PyG graphs on the fly."""
 
     def __init__(self, instances: dict, raw_records: list):
         self.instances   = instances
@@ -508,7 +508,7 @@ class LazyGraphDataset(torch.utils.data.Dataset):
 
 
 class EagerGraphDataset:
-    """Construit tous les graphes PyG en mémoire au démarrage."""
+    """Builds all PyG graphs in memory at startup."""
 
     def __init__(self, lazy: LazyGraphDataset):
         self.graphs:    list = []
@@ -551,47 +551,46 @@ class EagerGraphDataset:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Modèle GNN
+# GNN model
 # ─────────────────────────────────────────────────────────────────────────────
 
 class GNN(nn.Module):
     """
-    Prédit λ[i,k] ∈ R par nœud (scénario libre i, item actif k).
+    Predicts λ[i,k] ∈ R per node (free scenario i, active item k).
 
-    Architecture (7m+5 node features, context 9-dim, max_pool optionnel) :
+    Architecture (7m+5 node features, 9-dim context, optional max_pool):
       embed      : X(7m+5) → hidden → ReLU → hidden → ReLU → LayerNorm
       conv1      : GatedGraphConv(hidden, 2 it.) + LayerNorm
       conv2      : GatedGraphConv(hidden, 2 it.) + LayerNorm + skip(h1)
       proj       : hidden → 4h → ReLU → 2h                    → h_v
-      pool item  : nœud → item k [mean] (+ [max] si use_max_pool) → h_item_k
-      pool scén  : nœud → scénario i [mean] (+ [max] si use_max_pool) → h_scen_i
-      pool graph : scénario → graphe [mean] → g_pool (2h)
-      norm_ctx   : LayerNorm sur les 9 features de contexte (calculé une seule fois)
+      item pool  : node → item k [mean] (+ [max] if use_max_pool) → h_item_k
+      scen pool  : node → scenario i [mean] (+ [max] if use_max_pool) → h_scen_i
+      graph pool : scenario → graph [mean] → g_pool (2h)
+      norm_ctx   : LayerNorm on the 9 context features (computed once)
       head       : [h_v | h_item_k | h_scen_i | g_pool | ctx] → h → ReLU → h → ReLU → 1
 
-    `h_item_k` = moyenne
-    (+max) de `h_v` sur les N_z scénarios, à item k fixé — taille n_g,
-    indépendante de N, analogue direct du consensus `x̄_k` de la mise à jour
-    sous-gradient (`verify_sld` : `lam[i] += step*(x_bar - xi)`), jamais
-    représenté explicitement dans le head avant ce changement (cf.
-    NOTES_N_scaling_investigation.md, "piste retenue").
+    `h_item_k` = mean
+    (+max) of `h_v` over the N_z scenarios, for a fixed item k — size n_g,
+    independent of N, a direct analogue of the consensus `x̄_k` of the subgradient
+    update (`verify_sld`: `lam[i] += step*(x_bar - xi)`), which the head
+    did not represent explicitly before it was added.
 
-    `h_scen_i` réintroduit le même jour après un test isolé (retrait de
-    g_pool ET h_scen_i à la fois) qui a dégradé la qualité de la borne
-    malgré un ICC plus proche de la cible — signe que h_scen_i, bien que
-    redondant en information avec `h_v` (déjà vu via les arêtes
-    item_varies), sert de raccourci d'optimisation utile à budget d'epochs
-    fixé. `g_pool` réintroduit ensuite pour tester si une tête plus riche
-    (rien retiré, seulement h_item_k ajouté à l'architecture originale) fait
-    au moins aussi bien — ablation antérieure avait montré que g_pool seul
-    ne différenciait ni scénarios ni items, mais son retrait combiné à celui
-    de h_scen_i avait dégradé la borne, donc prudence : on ne retire plus
-    rien, on ajoute seulement.
+    `h_scen_i` is kept: an isolated test removing both
+    g_pool AND h_scen_i degraded the quality of the bound
+    despite an ICC closer to the target — a sign that h_scen_i, although
+    redundant in information with `h_v` (already seen through the
+    item_varies edges), acts as a useful optimization shortcut for a fixed
+    epoch budget. `g_pool` is kept as well: a richer head
+    (nothing removed, only h_item_k added to the original architecture) does
+    at least as well — an earlier ablation had shown that g_pool alone
+    differentiated neither scenarios nor items, but removing it together with
+    h_scen_i had degraded the bound, hence caution: nothing more is
+    removed, things are only added.
 
-    Paramètres :
-      m (int)             : nombre de contraintes (détermine NODE_DIM = 7m+5)
-      hidden              : dimension des couches cachées (défaut 64)
-      use_max_pool (bool) : si True, pool item/scén = [mean | max]
+    Parameters:
+      m (int)             : number of constraints (determines NODE_DIM = 7m+5)
+      hidden              : dimension of the hidden layers (default 64)
+      use_max_pool (bool) : if True, item/scen pool = [mean | max]
     """
     CONTEXT_DIM = 9  # [depth, frac_fixed, tightest, curr_cost, epsilon, n_fixed_z1/N, log(n_g), log(N_z), N_z/n_g]
 
@@ -617,7 +616,7 @@ class GNN(nn.Module):
             nn.Linear(4 * hidden, 2 * hidden),
         )
         self.norm_ctx = nn.LayerNorm(self.CONTEXT_DIM)
-        # pool item / scén : 2h chacun (mean seul) ou 4h (mean+max)
+        # item / scen pool: 2h each (mean only) or 4h (mean+max)
         item_pool_dim = 4 * hidden if use_max_pool else 2 * hidden
         scen_pool_dim = 4 * hidden if use_max_pool else 2 * hidden
 
@@ -638,7 +637,7 @@ class GNN(nn.Module):
         dev      = x.device
         n_graphs = int(batch.max().item()) + 1
 
-        # ── Contexte normalisé (une seule fois — réutilisé par la tête) ─────────
+        # ── Normalized context (once — reused by the head) ──────────────────────
         ctx = data.context
         if ctx.dim() == 1:
             ctx = ctx.unsqueeze(0)
@@ -651,12 +650,12 @@ class GNN(nn.Module):
         h2  = self.norm2(self.conv2(h1, ei, ew)) + h1
         h_v = self.proj(h2)                                        # (V, 2h)
 
-        # ── Pooling item-consensus (x̄_k) et scénario (h_scen_i) ───────────────
-        # Nœuds ordonnés i_idx*n_g + k_idx ; n_g consécutifs = un scénario, donc
-        # k_idx = local_idx % n_g identifie l'item indépendamment du scénario,
-        # et i_idx = local_idx // n_g identifie le scénario indépendamment de
-        # l'item. NB : suppose n_g uniforme sur le batch (hypothèse déjà faite
-        # par l'ancien pooling scénario — pas une nouvelle limitation).
+        # ── Item-consensus (x̄_k) and scenario (h_scen_i) pooling ──────────────
+        # Nodes ordered i_idx*n_g + k_idx; n_g consecutive nodes = one scenario, so
+        # k_idx = local_idx % n_g identifies the item independently of the scenario,
+        # and i_idx = local_idx // n_g identifies the scenario independently of
+        # the item. NB: assumes a uniform n_g over the batch (assumption already made
+        # by the older scenario pooling — not a new limitation).
         n_g = data.n_g if isinstance(data.n_g, int) else int(data.n_g.item())
 
         counts   = torch.bincount(batch, minlength=n_graphs)
@@ -698,8 +697,8 @@ class GNN(nn.Module):
 
         lam = h_out * data.c_scale / float(data.N)
         if return_hidden:
-            # Diagnostic uniquement (bottleneck de pooling) : h_v (par nœud),
-            # h_item_mean (par item), h_scen_mean (par scénario), avant concat max.
+            # Diagnostic only (pooling bottleneck): h_v (per node),
+            # h_item_mean (per item), h_scen_mean (per scenario), before the max concat.
             extra = {"x": x, "h_embed": h, "h1": h1, "h2": h2,
                      "h_v": h_v, "h_item_mean": h_item_mean, "item_batch": item_batch,
                      "h_scen_mean": h_scen_mean, "scen_batch": scen_batch,
@@ -713,9 +712,9 @@ class GNN(nn.Module):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _solve_zeta_multi_bb(
-    cost: np.ndarray,   # (n_g,) coûts lagrangiens
-    A_i:  np.ndarray,   # (m, n_g) matrice de contraintes du scénario i
-    b_i:  np.ndarray,   # (m,) capacités résiduelles
+    cost: np.ndarray,   # (n_g,) Lagrangian costs
+    A_i:  np.ndarray,   # (m, n_g) constraint matrix of scenario i
+    b_i:  np.ndarray,   # (m,) residual capacities
 ) -> tuple[float, np.ndarray]:
     """
     Knapsack 0/1 multi-dimensionnel exact par Branch & Bound.
@@ -811,25 +810,25 @@ def _solve_zeta_multi_bb(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Borne L1(λ) — implémentation différentiable de SLD
+# Bound L1(λ) — differentiable implementation of SLD
 # ─────────────────────────────────────────────────────────────────────────────
 
 def lagrangian_sld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
     """
-    Calcule L1(λ) sur les scénarios libres, différentiable en λ.
+    Computes L1(λ) over the free scenarios, differentiable in λ.
 
-    lam     : (N_z*n_g,) ou (N_z, n_g) — sortie brute du GNN
-    data    : graphe avec A_g (N_z, m, n_g), b_res_g (N_z, m), c_g (n_g,),
-              N (total scénarios), N_z (scénarios libres), n_fixed_z1
+    lam     : (N_z*n_g,) or (N_z, n_g) — raw output of the GNN
+    data    : graph with A_g (N_z, m, n_g), b_res_g (N_z, m), c_g (n_g,),
+              N (total scenarios), N_z (free scenarios), n_fixed_z1
 
-    Algorithme (théorème de l'enveloppe) :
+    Algorithm (envelope theorem):
       1. cost_i[k] = c[k] + λ_ik / p_i − Λ_sum[k]   (p_i = 1/N)
       2. θ_i = Σ max(0, cost_i[k])
-      3. ζ_i = knapsack B&B multi-dimensionnel (detach)
+      3. ζ_i = multidimensional knapsack B&B (detach)
       4. Δ_i = max(0, θ_i − ζ_i)
       5. required_prob = max(0, (1-ε) - n_fixed_z1/N)
-      6. y* = sélection gloutonne des N_z scénarios libres (detach)
-      7. L1 ≈ p Σ_i θ_i(λ) − p Σ_i y*_i Δ_i(λ)   linéaire en λ
+      6. y* = greedy selection among the N_z free scenarios (detach)
+      7. L1 ≈ p Σ_i θ_i(λ) − p Σ_i y*_i Δ_i(λ)   linear in λ
     """
     N_z        = data.N_z
     n_g        = data.n_g
@@ -844,15 +843,15 @@ def lagrangian_sld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
     c_g     = data.c_g.to(dev)      # (n_g,)
     epsilon = data.epsilon.item()
 
-    p_unif = 1.0 / N   # probabilité de chaque scénario (sur N total)
+    p_unif = 1.0 / N   # probability of each scenario (over the total N)
 
-    # (A) Λ_sum = Σ_i λ_i   (sur N_z scénarios libres)
+    # (A) Λ_sum = Σ_i λ_i   (over the N_z free scenarios)
     Lambda_sum = lam_2d.sum(dim=0)                              # (n_g,)
 
     # (B) cost_i[k] = c[k] + λ_ik/p_i − Λ_sum[k]
     cost = c_g.unsqueeze(0) + lam_2d / p_unif - Lambda_sum.unsqueeze(0)  # (N_z, n_g)
 
-    # ── Sous-problèmes (hors graphe de calcul) ────────────────────────────────
+    # ── Subproblems (outside the computation graph) ───────────────────────────
     cost_np = cost.detach().cpu().numpy()
     A_np    = A_g.cpu().numpy()
     bres_np = b_res_g.cpu().numpy()
@@ -871,7 +870,7 @@ def lagrangian_sld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
             _, xz = _solve_zeta_multi_bb(cost_np[i], A_np[i], bres_np[i])
             x_zeta_np[i] = xz
 
-    # (C) Δ_i et y* greedy
+    # (C) Δ_i and greedy y*
     theta_np = np.sum(np.maximum(cost_np, 0.0), axis=1)
     zeta_np  = np.sum(cost_np * x_zeta_np, axis=1)
     Delta_np = np.maximum(0.0, theta_np - zeta_np)
@@ -888,7 +887,7 @@ def lagrangian_sld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
         if cumprob >= required_prob - 1e-9:
             break
 
-    # (D) L1 linéaire en λ à x*, y* fixés
+    # (D) L1 linear in λ at fixed x*, y*
     x_theta_t = torch.tensor(x_theta_np, device=dev)
     x_zeta_t  = torch.tensor(x_zeta_np,  device=dev)
     y_star_t  = torch.tensor(y_star,     device=dev)
@@ -902,7 +901,7 @@ def lagrangian_sld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Vérification par sous-gradient Python pur — port de sld_solver.cpp
+# Check by a pure Python subgradient — port of sld_solver.cpp
 # ─────────────────────────────────────────────────────────────────────────────
 
 def verify_sld(
@@ -916,15 +915,15 @@ def verify_sld(
     history_out: list | None = None,
 ) -> float | tuple:
     """
-    Reproduit l'algorithme sld_solver.cpp en Python pur (pas 1/√(t+1))
-    et retourne la meilleure L1 vue.
+    Reproduces the sld_solver.cpp algorithm in pure Python (step 1/√(t+1))
+    and returns the best L1 seen.
 
-    lam_init : (N_z, n_g) float64 ; None = cold start λ=0.
-    history_out : si fourni, la valeur de `best` (meilleure L1 vue jusqu'à
-        l'itération t inclusivement) y est appendée à chaque itération —
-        permet de retracer la trajectoire complète sans rappeler la fonction
-        avec des T croissants. Ignore patience/precision pour l'arrêt anticipé
-        si on veut la trajectoire jusqu'à T (les passer à None/None).
+    lam_init: (N_z, n_g) float64; None = cold start λ=0.
+    history_out: if given, the value of `best` (best L1 seen up to and including
+        iteration t) is appended to it at each iteration —
+        allows tracing the full trajectory without calling the function again
+        with increasing T. Pass patience/precision as None/None to disable
+        early stopping if the trajectory up to T is wanted.
     """
     N_z        = data.N_z
     n_g        = data.n_g
@@ -1015,11 +1014,11 @@ def verify_sld(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Overfit sur un graphe — validation de l'architecture
+# Overfit on one graph — validation of the architecture
 # ─────────────────────────────────────────────────────────────────────────────
 
 def overfit_one_graph(data: pyg_data.Data, n_epochs: int = 1000, lr: float = 1e-3):
-    """Entraîne le GNN sur un seul graphe avec la vraie borne SLD comme loss."""
+    """Trains the GNN on a single graph with the actual SLD bound as loss."""
     device = torch.device("cpu")
     data   = data.to(device)
 

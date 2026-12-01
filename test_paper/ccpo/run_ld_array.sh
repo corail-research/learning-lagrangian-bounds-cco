@@ -1,14 +1,14 @@
 #!/bin/bash
-# test_paper/ccpo/run_ld_array.sh — campagne CCPO de l'article, un bras par soumission :
-#   MODE=gnn       LD  : λ prédit par le GNN (modèle ep57), forward CUDA
-#   MODE=gnn_zero  LD0 : λ = 0 (même moteur, sans réseau)
-# Moteur batché (buckets de K = 32 nœuds), ζ OpenMP sur les scénarios + hybride SCIP, presolve exact,
-# θ résiduel ; réglages dans campaign_config.env. Les deux bras tournent sur le même matériel :
-# quart de nœud GPU Trillium (1 H100, 24 cœurs). Une tâche d'array par ligne de instances_list.txt.
-# Soumettre depuis la racine du dépôt :
+# test_paper/ccpo/run_ld_array.sh — CCPO campaign of the paper, one arm per submission:
+#   MODE=gnn       LD  : λ predicted by the GNN (ep57 model), CUDA forward
+#   MODE=gnn_zero  LD0 : λ = 0 (same engine, without network)
+# Batched engine (buckets of K = 32 nodes), ζ with OpenMP over the scenarios + SCIP hybrid, exact presolve,
+# residual θ; settings in campaign_config.env. Both arms run on the same hardware:
+# quarter of a Trillium GPU node (1 H100, 24 cores). One array task per line of instances_list.txt.
+# Submit from the repository root:
 #   sbatch --array=1-120 --export=ALL,MODE=gnn      test_paper/ccpo/run_ld_array.sh
 #   sbatch --array=1-120 --export=ALL,MODE=gnn_zero test_paper/ccpo/run_ld_array.sh
-# Reprise : une tâche dont le CSV existe déjà s'arrête sans rien écraser.
+# Restart: a task whose CSV already exists stops without overwriting anything.
 
 #SBATCH --account=def-qcappart
 #SBATCH --job-name=ccpo_ld
@@ -47,8 +47,8 @@ echo "# job ${SLURM_JOB_ID:-local}_${SLURM_ARRAY_TASK_ID:-0} — nœud $(hostnam
 nvidia-smi -L 2>/dev/null || true
 } > "$LOG"
 
-# Arguments positionnels de bab_ccpo (cf. solver_bab/ccpo/main_gecode_ccpo.cpp) :
-#   épisode time_lim mode T_root T_node K omp_threads [modèle torch_threads device]
+# Positional arguments of bab_ccpo (see solver_bab/ccpo/main_gecode_ccpo.cpp):
+#   episode time_lim mode T_root T_node K omp_threads [model torch_threads device]
 ARGS=("$EP" "$TL" "$MODE" "$T_ROOT" "$T_NODE" "$K" "$OMP_NUM_THREADS")
 [[ $MODE == gnn ]] && ARGS+=("$MODEL" "$TORCH_THREADS" "$DEVICE")
 T0=$(date +%s)

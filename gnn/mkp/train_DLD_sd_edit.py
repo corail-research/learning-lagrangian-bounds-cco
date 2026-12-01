@@ -1,41 +1,41 @@
 """
-train_DLD_sd_edit.py — GNN prédisant les multiplicateurs λ de la borne DLD sur CC-MKP
-(graphe « sd_edit », modèle, borne L1(λ), vérification par sous-gradient).
+train_DLD_sd_edit.py — GNN predicting the multipliers λ of the DLD bound on CC-MKP
+(«sd_edit» graph, model, bound L1(λ), check by subgradient).
 
-DLD résout ζ indépendamment pour CHAQUE contrainte j : le multiplicateur a un
-indice de plus que pour SLD (λ[i,j,k] au lieu de λ[i,k]), et le graphe suit
-cette structure.
+DLD solves ζ independently for EACH constraint j: the multiplier has one more
+index than for SLD (λ[i,j,k] instead of λ[i,k]), and the graph follows
+this structure.
 
-  Nœuds : un par triplet (scénario libre i, contrainte j, item libre k),
-    N_z * m * n_g nœuds, indexés par i*(m*n_g) + j*n_g + k (même arithmétique
-    côté C++, gnn_dld_sd_edit_native_batched.cpp).
+  Nodes: one per triple (free scenario i, constraint j, free item k),
+    N_z * m * n_g nodes, indexed by i*(m*n_g) + j*n_g + k (same arithmetic
+    on the C++ side, gnn_dld_sd_edit_native_batched.cpp).
 
-  Features de nœud (6) :
+  Node features (6):
     [c_k/c_scale, A_ijk, clip(A_ijk/b_res_ij,10), log1p((c_k/c_scale)/A_ijk),
      dantzig_rank, b_res_ij/b_ij]
-    dantzig_rank : rang de k par efficacité c_k/A_ijk décroissante au sein de
-    (i,j) ; c_scale = max(curr_cost + Σc_g, 1.0) garde les entrées d'ordre 1
-    quelle que soit la taille de l'instance.
+    dantzig_rank: rank of k by decreasing efficiency c_k/A_ijk within
+    (i,j); c_scale = max(curr_cost + Σc_g, 1.0) keeps the inputs of order 1
+    whatever the size of the instance.
 
-  Arêtes (chacune relie des nœuds qui diffèrent sur un seul axe) :
-    - item       (i,j fixés, k varie) : clique, poids 1/n_g ;
-    - scénario   (j,k fixés, i varie) : étoile ancrée à i=0, poids 1
-                   (N peut dépasser 1000, une clique serait prohibitive) ;
-    - contrainte (i,k fixés, j varie) : étoile ancrée à j=0, poids 1.
+  Edges (each links nodes that differ along a single axis):
+    - item       (i,j fixed, k varies): clique, weight 1/n_g;
+    - scenario   (j,k fixed, i varies): star centered at i=0, weight 1
+                   (N can exceed 1000, a clique would be prohibitive);
+    - constraint (i,k fixed, j varies): star centered at j=0, weight 1.
 
-  Pooling multi-vues : nœud→item, nœud→scénario, nœud→contrainte, nœud→graphe,
-  concaténés avec le nœud et le contexte dans la tête.
+  Multi-view pooling: node→item, node→scenario, node→constraint, node→graph,
+  concatenated with the node and the context in the head.
 
-  Contexte (9, comme SLD) :
-    [depth/n, frac_fixés, tightest, curr_cost/c_scale, epsilon,
+  Context (9, as in SLD):
+    [depth/n, frac_fixed, tightest, curr_cost/c_scale, epsilon,
      n_fixed_1_z/N, log(n_g), log(N_z), N_z/n_g]
 
-  Réseau : embed → GatedGraphConv×2 (+LayerNorm+skip) → proj → pooling → tête
-  (même cœur que SLD ; seuls NODE_DIM et le pooling changent).
+  Network: embed → GatedGraphConv×2 (+LayerNorm+skip) → proj → pooling → head
+  (same core as SLD; only NODE_DIM and the pooling change).
 
-  Cible : minimiser L1(λ) DLD. lagrangian_dld() applique le centrage de λ
-  PAR SCÉNARIO (Σ_j λ[i,j,·] = 0 pour chaque i), condition de validité de la
-  borne.
+  Target: minimize the DLD L1(λ). lagrangian_dld() applies the centering of λ
+  PER SCENARIO (Σ_j λ[i,j,·] = 0 for each i), the validity condition of the
+  bound.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.data
 
-# Importer uniquement le sous-module nécessaire pour éviter le conflit
+# Import only the needed submodule to avoid the conflict
 # torch_geometric.datasets → transformers → tensorflow → NumPy 1.x
 import importlib, sys
 _pyg_data_mod = importlib.import_module("torch_geometric.data")
@@ -58,7 +58,7 @@ DataLoader = importlib.import_module("torch_geometric.loader").DataLoader
 from torch_geometric.nn import GatedGraphConv
 from torch_geometric.nn import global_mean_pool, global_max_pool
 
-# ── Solveur B&B C++ (optionnel, fallback Python si absent) ───────────────────
+# ── C++ B&B solver (optional, Python fallback if missing) ────────────────────
 import importlib.util as _ilu, pathlib as _pl
 _bnb_spec = _ilu.spec_from_file_location(
     "bnb_solver", _pl.Path(__file__).parent / "bnb_solver.py"
@@ -76,12 +76,12 @@ except Exception as _e:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Chargement des instances (format partagé avec SLD — inchangé)
+# Loading of the instances (format shared with SLD — unchanged)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def load_instances(instances_file: str | Path) -> dict[int, dict]:
     """
-    Lit instances_n{n}.txt et retourne un dict {inst_id: {n,m,N,c,b,A,opt}}.
+    Reads instances_n{n}.txt and returns a dict {inst_id: {n,m,N,c,b,A,opt}}.
     b  : ndarray (N, m)
     A  : ndarray (N, m, n)
     c  : ndarray (n,)
@@ -118,26 +118,26 @@ def load_instances(instances_file: str | Path) -> dict[int, dict]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Construction du graphe pour un nœud B&B — cœur de ce fichier
+# Graph construction for a B&B node — core of this file
 # ─────────────────────────────────────────────────────────────────────────────
 
 def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     """
-    Construit un graphe torch_geometric pour la borne DLD à partir d'une
-    instance et d'un état de nœud B&B.
+    Builds a torch_geometric graph for the DLD bound from an
+    instance and the state of a B&B node.
 
-    node_rec attendu (même format que train_SLD_sd_edit.py — "Format B") :
-      x_mask[k] ∈ {0,1,2} : 0=fixé_0, 1=fixé_1, 2=libre
-      z_mask[i] ∈ {0,1,2} : 0=fixé_0, 1=fixé_1, 2=libre
-      b_res[N, m]          : capacités résiduelles, précalculées par l'appelant
-                              (cf. LazyGraphDataset) depuis instances + x_mask
+    Expected node_rec (same format as train_SLD_sd_edit.py — "Format B"):
+      x_mask[k] ∈ {0,1,2} : 0=fixed_0, 1=fixed_1, 2=free
+      z_mask[i] ∈ {0,1,2} : 0=fixed_0, 1=fixed_1, 2=free
+      b_res[N, m]          : residual capacities, precomputed by the caller
+                              (see LazyGraphDataset) from instances + x_mask
 
-    Nœuds : N_z * m * n_g triplets (scénario libre i, contrainte j, item libre k).
-    Features (6) : cf. docstring de module.
-    Arêtes : item=clique(1/n_g), contrainte=étoile@0(1), scénario=étoile@0(1).
-    Contexte (9) : cf. docstring de module.
+    Nodes: N_z * m * n_g triples (free scenario i, constraint j, free item k).
+    Features (6): see the module docstring.
+    Edges: item=clique(1/n_g), constraint=star@0(1), scenario=star@0(1).
+    Context (9): see the module docstring.
 
-    Retourne None si n_g == 0 ou N_z == 0 (rien à borner à ce nœud).
+    Returns None if n_g == 0 or N_z == 0 (nothing to bound at this node).
     """
     n, m, N  = inst["n"], inst["m"], inst["N"]
     c, b, A  = inst["c"], inst["b"], inst["A"]
@@ -146,15 +146,15 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     z_mask   = node_rec["z_mask"]   # (N,)  int8
 
     active_x   = np.where(x_mask == 2)[0]           # items libres
-    free_z     = np.where(z_mask == 2)[0]            # scénarios libres
-    n_fixed_1_z = int((z_mask == 1).sum())           # scénarios déjà satisfaits (z=1)
+    free_z     = np.where(z_mask == 2)[0]            # free scenarios
+    n_fixed_1_z = int((z_mask == 1).sum())           # scenarios already satisfied (z=1)
 
     n_g = len(active_x)
     N_z = len(free_z)
     if n_g == 0 or N_z == 0:
         return None
 
-    # ── Sous-matrices : scénarios libres × TOUTES les contraintes × items libres ──
+    # ── Submatrices: free scenarios × ALL constraints × free items ──
     b_res_z = b_res[free_z, :]                        # (N_z, m)
     b_z     = b[free_z, :]                             # (N_z, m)
     A_g     = A[np.ix_(free_z, range(m), active_x)]    # (N_z, m, n_g)
@@ -163,19 +163,19 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     curr_cost = node_rec["curr_cost"]
     c_scale   = max(float(curr_cost) + float(c_g.sum()), 1.0)
 
-    # ── Features des nœuds (N_z * m * n_g, 6) ────────────────────────────────
+    # ── Node features (N_z * m * n_g, 6) ─────────────────────────────────────
     c_brd    = np.broadcast_to(c_g[None, None, :], (N_z, m, n_g)).astype(np.float32)
     bres_brd = np.broadcast_to(b_res_z[:, :, None], (N_z, m, n_g)).astype(np.float32)
     b_brd    = np.broadcast_to(b_z[:, :, None],     (N_z, m, n_g)).astype(np.float32)
 
-    f_c    = c_brd / c_scale                                                   # profit normalisé
+    f_c    = c_brd / c_scale                                                   # normalized profit
     f_A    = A_g.astype(np.float32)                                            # poids brut
-    f_frac = np.minimum(A_g / np.maximum(bres_brd, 1e-9), 10.0).astype(np.float32)  # clippé à 10, comme SLD
-    f_eff  = np.log1p(f_c / np.maximum(f_A, 1e-9)).astype(np.float32)          # efficacité log-stabilisée
+    f_frac = np.minimum(A_g / np.maximum(bres_brd, 1e-9), 10.0).astype(np.float32)  # clipped at 10, as in SLD
+    f_eff  = np.log1p(f_c / np.maximum(f_A, 1e-9)).astype(np.float32)          # log-stabilized efficiency
 
-    # Rang Dantzig normalisé ∈ [0,1] : position de k dans le classement
-    # décroissant d'efficacité c_k/A_ijk au sein du couple (i,j). Dérivé des
-    # données (suit l'item si on permute), PAS une position brute — gardé.
+    # Normalized Dantzig rank ∈ [0,1]: position of k in the ranking
+    # by decreasing efficiency c_k/A_ijk within the pair (i,j). Derived from the
+    # data (follows the item under permutation), NOT a raw position — kept.
     eff_dantzig  = c_brd / np.maximum(A_g, 1e-9)
     dantzig_rank = (np.argsort(np.argsort(-eff_dantzig, axis=2), axis=2)
                     / max(n_g - 1, 1)).astype(np.float32)                      # (N_z, m, n_g)
@@ -186,11 +186,11 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     X = np.stack([f_c, f_A, f_frac, f_eff, dantzig_rank, f_cap_brd], axis=-1)
     X = X.reshape(-1, 6).astype(np.float32)   # (N_z*m*n_g, 6)
 
-    # ── Arêtes (vectorisées, pas de boucle Python) ───────────────────────────
-    # Indice de nœud : flat(i,j,k) = i*(m*n_g) + j*n_g + k
+    # ── Edges (vectorized, no Python loop) ───────────────────────────────────
+    # Node index: flat(i,j,k) = i*(m*n_g) + j*n_g + k
 
-    # 1. Item varie (i,j fixés) : CLIQUE complète, poids 1/n_g — n_g reste
-    #    petit, pas un enjeu de scalabilité (contrairement aux 2 autres axes).
+    # 1. Item varies (i,j fixed): complete CLIQUE, weight 1/n_g — n_g stays
+    #    small, not a scalability issue (unlike the 2 other axes).
     ki, kj  = np.triu_indices(n_g, k=1)
     E_k     = len(ki)
     base_ij = (np.repeat(np.arange(N_z, dtype=np.int64), m) * (m * n_g)
@@ -202,10 +202,10 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     dst1 = np.concatenate([base_rep + kj_rep, base_rep + ki_rep])
     w1   = np.full(len(src1), 1.0 / n_g, dtype=np.float32)
 
-    # 2. Contrainte varie (i,k fixés) : ÉTOILE ancrée à j=0, poids 1 — comme
-    #    l'étoile scénario de SLD sd_edit, appliquée ici par cohérence de
-    #    design (m est petit/fixe : une clique coûterait à peine plus cher,
-    #    cf. docstring de module).
+    # 2. Constraint varies (i,k fixed): STAR centered at j=0, weight 1 — like
+    #    the scenario star of SLD sd_edit, applied here for design
+    #    consistency (m is small/fixed: a clique would cost barely more,
+    #    see the module docstring).
     i_ik = np.repeat(np.arange(N_z, dtype=np.int64), n_g)   # (N_z*n_g,)
     k_ik = np.tile(np.arange(n_g, dtype=np.int64), N_z)
     anchor_ik = i_ik * (m * n_g) + k_ik                      # j=0 → terme nul
@@ -220,8 +220,8 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
         dst2 = np.empty(0, dtype=np.int64)
     w2 = np.full(len(src2), 1.0, dtype=np.float32)
 
-    # 3. Scénario varie (j,k fixés) : ÉTOILE ancrée à i=0, poids 1, comme SLD
-    #    (axe potentiellement grand, N jusqu'à 1000+, la clique y serait O(N_z²)).
+    # 3. Scenario varies (j,k fixed): STAR centered at i=0, weight 1, as in SLD
+    #    (potentially large axis, N up to 1000+, a clique would be O(N_z²) there).
     j_jk = np.repeat(np.arange(m, dtype=np.int64), n_g)     # (m*n_g,)
     k_jk = np.tile(np.arange(n_g, dtype=np.int64), m)
     anchor_jk = j_jk * n_g + k_jk                            # i=0 → terme nul
@@ -242,7 +242,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
         dtype=torch.long)
     edge_weight = torch.tensor(np.concatenate([w1, w2, w3]), dtype=torch.float32)
 
-    # ── Contexte (features au niveau du graphe, 9 — identique SLD sd_edit) ──
+    # ── Context (graph-level features, 9 — identical to SLD sd_edit) ──
     depth_norm     = float(node_rec["depth"]) / max(n, 1)
     frac_fixed     = 1.0 - n_g / n
     curr_cost_norm = float(curr_cost) / c_scale
@@ -263,12 +263,12 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
         curr_cost_raw = torch.tensor(float(curr_cost), dtype=torch.float32),
         c_scale       = torch.tensor(c_scale, dtype=torch.float32),
         n_g           = n_g,
-        N             = N,       # N original (pour p_i = 1/N)
-        N_z           = N_z,     # scénarios libres dans ce nœud
+        N             = N,       # original N (for p_i = 1/N)
+        N_z           = N_z,     # free scenarios in this node
         m             = m,
         n_fixed_1_z   = n_fixed_1_z,
         epsilon       = torch.tensor(float(inst["epsilon"]), dtype=torch.float32),
-        # Matrices pour le calcul de L1(λ) (lagrangian_dld ci-dessous)
+        # Matrices for the computation of L1(λ) (lagrangian_dld below)
         A_g     = torch.from_numpy(A_g.copy()),      # (N_z, m, n_g)
         b_res_g = torch.from_numpy(b_res_z.copy()),  # (N_z, m)
         c_g     = torch.from_numpy(c_g.copy()),      # (n_g,)
@@ -276,7 +276,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Chargement lazy : enregistrements bruts + dataset à la volée
+# Lazy loading: raw records + on-the-fly dataset
 # ─────────────────────────────────────────────────────────────────────────────
 
 def load_raw_nodes(
@@ -285,11 +285,11 @@ def load_raw_nodes(
     max_records: Optional[int] = None,
 ) -> tuple[dict, list]:
     """
-    Parse instances + nœuds sans construire les graphes PyG.
-    Supporte Format B (5+n+N) et Format C (3+n+N, bab_mkp_gecode_base) — même
-    format de collecte que SLD, le format des nœuds B&B ne dépend pas de la
-    borne utilisée pour guider la recherche pendant la collecte.
-    Retourne (instances_dict, raw_records).
+    Parses instances + nodes without building the PyG graphs.
+    Supports Format B (5+n+N) and Format C (3+n+N, bab_mkp_gecode_base) — same
+    collection format as SLD; the format of the B&B nodes does not depend on the
+    bound used to guide the search during the collection.
+    Returns (instances_dict, raw_records).
     """
     instances = load_instances(instances_file)
     records: list[dict] = []
@@ -345,7 +345,7 @@ def load_raw_nodes(
 
 
 class LazyGraphDataset(torch.utils.data.Dataset):
-    """Dataset PyTorch qui construit les graphes PyG à la volée."""
+    """PyTorch dataset that builds the PyG graphs on the fly."""
 
     def __init__(self, instances: dict, raw_records: list):
         self.instances   = instances
@@ -402,7 +402,7 @@ class LazyGraphDataset(torch.utils.data.Dataset):
 
 
 class EagerGraphDataset:
-    """Construit tous les graphes PyG en mémoire au démarrage."""
+    """Builds all PyG graphs in memory at startup."""
 
     def __init__(self, lazy: LazyGraphDataset):
         self.graphs:    list = []
@@ -428,32 +428,32 @@ class EagerGraphDataset:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Modèle GNN — prédit λ[i,j,k] par nœud (scénario libre, contrainte, item libre)
+# GNN model — predicts λ[i,j,k] per node (free scenario, constraint, free item)
 # ─────────────────────────────────────────────────────────────────────────────
 
 class GNN(nn.Module):
     """
-    Prédit λ[i,j,k] ∈ R par nœud. Pas de softplus en sortie (λ ∈ R dans DLD,
-    comme SLD).
+    Predicts λ[i,j,k] ∈ R per node. No softplus at the output (λ ∈ R in DLD,
+    as in SLD).
 
-    Architecture (NODE_DIM=6, contexte 9-dim, max_pool optionnel) :
+    Architecture (NODE_DIM=6, 9-dim context, optional max_pool):
       embed      : X(6) → hidden → ReLU → hidden → ReLU → LayerNorm
       conv1      : GatedGraphConv(hidden, 2 it.) + LayerNorm
       conv2      : GatedGraphConv(hidden, 2 it.) + LayerNorm + skip(h1)
       proj       : hidden → 4h → ReLU → 2h                         → h_v
-      pool item       : nœud → item k        [mean(+max)] → h_item
-      pool scénario   : nœud → scénario i    [mean(+max)] → h_scen
-      pool contrainte : nœud → contrainte j  [mean(+max)] → h_constraint  (NOUVEAU)
-      pool graphe     : nœud → graphe        [mean]       → g_pool
+      item pool       : node → item k        [mean(+max)] → h_item
+      scenario pool   : node → scenario i    [mean(+max)] → h_scen
+      constraint pool : node → constraint j  [mean(+max)] → h_constraint  (NEW)
+      graph pool      : node → graph         [mean]       → g_pool
       head       : [h_v | h_item | h_scen | h_constraint | g_pool | ctx]
                    → h → ReLU → h → ReLU → 1
 
-    Repris à l'identique de train_SLD_sd_edit.py::GNN sauf NODE_DIM (6, pas
-    7m+5 — la contrainte n'est plus aplatie dans les features) et l'ajout de
-    la vue de pooling par contrainte (extension directe du pooling multi-vues
-    de SLD à un axe de plus). Pas de paramètre `m` au constructeur : NODE_DIM
-    ne dépend plus de m (contrairement à SLD), m n'intervient qu'à l'exécution
-    via data.m pour dériver les groupements de pooling.
+    Taken unchanged from train_SLD_sd_edit.py::GNN except NODE_DIM (6, not
+    7m+5 — the constraint is no longer flattened into the features) and the addition of
+    the pooling view per constraint (direct extension of the multi-view pooling
+    of SLD to one more axis). No `m` parameter in the constructor: NODE_DIM
+    no longer depends on m (unlike SLD), m only appears at run time
+    through data.m to derive the pooling groups.
     """
     NODE_DIM    = 6
     CONTEXT_DIM = 9  # [depth/n, frac_fixed, tightest, curr_cost/c_scale, epsilon, n_fixed_1_z/N, log(n_g), log(N_z), N_z/n_g]
@@ -478,7 +478,7 @@ class GNN(nn.Module):
         )
         self.norm_ctx = nn.LayerNorm(self.CONTEXT_DIM)
 
-        # pool item / scén / contrainte : 2h chacun (mean seul) ou 4h (mean+max)
+        # item / scen / constraint pool: 2h each (mean only) or 4h (mean+max)
         pool_dim = 4 * hidden if use_max_pool else 2 * hidden
 
         # h_v(2h) + h_item(pool_dim) + h_scen(pool_dim) + h_constraint(pool_dim) + g_pool(2h) + ctx(9)
@@ -503,23 +503,23 @@ class GNN(nn.Module):
             ctx = ctx.unsqueeze(0)
         ctx_norm = self.norm_ctx(ctx)                                  # (1 or B, 9)
 
-        # ── Message passing (identique à SLD sd_edit) ──────────────────────
+        # ── Message passing (identical to SLD sd_edit) ─────────────────────
         h_embed = self.norm_embed(self.embed(x))
         h  = h_embed
         h1 = self.norm1(self.conv1(h,  ei, ew))
         h2 = self.norm2(self.conv2(h1, ei, ew)) + h1
         h_v = self.proj(h2)                                            # (V, 2h)
 
-        # ── Groupements de pooling par arithmétique d'indexation ────────────
-        # Nœuds ordonnés i*(m*n_g) + j*n_g + k (scénario majeur, puis
-        # contrainte, puis item) ⇒ à local_idx dans son graphe :
+        # ── Pooling groups through index arithmetic ─────────────────────────
+        # Nodes ordered i*(m*n_g) + j*n_g + k (scenario major, then
+        # constraint, then item) ⇒ at local_idx within its graph:
         #   k = local_idx % n_g
-        #   reste = local_idx // n_g  =  i*m + j
-        #   j = reste % m
-        #   i = reste // m
-        # NB : suppose n_g ET m uniformes sur le batch (m l'est toujours dans
-        # ce projet — fixe globalement ; n_g varie par nœud B&B mais est
-        # supposé constant au sein d'UN batch, même hypothèse que SLD).
+        #   rest = local_idx // n_g  =  i*m + j
+        #   j = rest % m
+        #   i = rest // m
+        # NB: assumes n_g AND m uniform over the batch (m always is in
+        # this project — fixed globally; n_g varies per B&B node but is
+        # assumed constant within ONE batch, same assumption as SLD).
         n_g = data.n_g if isinstance(data.n_g, int) else int(data.n_g.item())
         m   = data.m   if isinstance(data.m,   int) else int(data.m.item())
 
@@ -537,7 +537,7 @@ class GNN(nn.Module):
         constraint_off   = torch.arange(n_graphs, device=dev) * m
         constraint_batch = constraint_off[batch] + (remaining % m)      # (V,)
 
-        # -- scénario (i) --
+        # -- scenario (i) --
         n_scen_per = counts // (m * n_g)
         scen_off   = torch.zeros(n_graphs, dtype=torch.long, device=dev)
         scen_off[1:] = n_scen_per[:-1].cumsum(0)
@@ -561,9 +561,9 @@ class GNN(nn.Module):
         cat   = torch.cat([h_v, h_item_exp, h_scen_exp, h_cons_exp, g_exp, ctx_exp], dim=-1)
         h_out = self.head(cat).squeeze(-1)
 
-        # Rescale : le réseau prédit une quantité normalisée d'ordre 1, on la
-        # ramène à l'échelle réelle de λ[i,j,k] (dont l'ordre de grandeur
-        # naturel est c_scale * p_ij = c_scale/(N*m), cf. lagrangian_dld).
+        # Rescale: the network predicts a normalized quantity of order 1, which is
+        # brought back to the actual scale of λ[i,j,k] (whose natural order of
+        # magnitude is c_scale * p_ij = c_scale/(N*m), see lagrangian_dld).
         lam = h_out * data.c_scale / (float(data.N) * float(data.m))
 
         if return_hidden:
@@ -579,15 +579,15 @@ class GNN(nn.Module):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Borne L1(λ) DLD
+# DLD bound L1(λ)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _solve_zeta_bb(cost: np.ndarray, a_row: np.ndarray, b_j: float):
     """
-    0/1 knapsack exact par B&B avec borne de Dantzig (fallback Python si le
-    binaire C++ solve_zeta_batch est indisponible).
-    Même algorithme que solve_zeta_i_exact_bb dans mkp_subproblems.hpp.
-    Retourne (valeur optimale, x* ∈ {0,1}^n).
+    Exact 0/1 knapsack by B&B with the Dantzig bound (Python fallback if the
+    C++ binary solve_zeta_batch is unavailable).
+    Same algorithm as solve_zeta_i_exact_bb in mkp_subproblems.hpp.
+    Returns (optimal value, x* ∈ {0,1}^n).
     """
     n = len(cost)
     x = np.zeros(n, dtype=np.float32)
@@ -644,18 +644,18 @@ def _solve_zeta_bb(cost: np.ndarray, a_row: np.ndarray, b_j: float):
 
 def lagrangian_dld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
     """
-    Calcule L1(λ) sur les scénarios libres, différentiable en λ.
+    Computes L1(λ) over the free scenarios, differentiable in λ.
 
-    lam  : (N_z*m*n_g,) — sortie brute du GNN (ou tout λ candidat)
-    data : graphe avec A_g (N_z, m, n_g), b_res_g (N_z, m), c_g (n_g,)
+    lam  : (N_z*m*n_g,) — raw output of the GNN (or any candidate λ)
+    data : graph with A_g (N_z, m, n_g), b_res_g (N_z, m), c_g (n_g,)
 
-    Probabilités : p_i = 1/N (N original), p_ij = 1/(N*m).
-    Seuil de sélection : Σ p_i y_i ≥ (1−ε) − n_fixed_1_z/N.
+    Probabilities: p_i = 1/N (original N), p_ij = 1/(N*m).
+    Selection threshold: Σ p_i y_i ≥ (1−ε) − n_fixed_1_z/N.
 
-    Algorithme (théorème de l'enveloppe) :
-      1. Résoudre θ et ζ → x*_θ, x*_ζ  [detach]
-      2. Sélection gloutonne y*        [detach]
-      3. L1 comme fonction linéaire de λ à x*, y* fixés → autograd
+    Algorithm (envelope theorem):
+      1. Solve θ and ζ → x*_θ, x*_ζ  [detach]
+      2. Greedy selection y*         [detach]
+      3. L1 as a linear function of λ at fixed x*, y* → autograd
     """
     N_z = data.N_z
     N   = data.N
@@ -675,7 +675,7 @@ def lagrangian_dld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
     inv_m  = 1.0 / m
     p_ij   = p_unif * inv_m
 
-    # Λ_sum_i = Σ_j λ[i,j] — PAR SCÉNARIO (condition de validité de la borne)
+    # Λ_sum_i = Σ_j λ[i,j] — PER SCENARIO (validity condition of the bound)
     Lambda_sum_i = lam_3d.sum(dim=1)                       # (N_z, n_g)
 
     c_brd = c_g.unsqueeze(0).unsqueeze(0)                  # (1, 1, n_g)
@@ -739,14 +739,14 @@ def verify_dld(
     return_lam: bool = False,
 ) -> float | tuple:
     """
-    Référence indépendante : reproduit l'algorithme du solveur DLD
-    (subgradient 1/√(t+1)) en Python pur et retourne la meilleure L1 vue.
-    Sert à vérifier que le GNN converge vers une borne au moins aussi bonne,
-    et (return_lam=True) à générer des cibles λ* pour le warmup supervisé
-    (cf. train_scaled_DLD_sd_edit.py::warmup_on_roots, même usage que
-    verify_sld dans train_SLD_sd_edit.py).
+    Independent reference: reproduces the algorithm of the DLD solver
+    (subgradient 1/√(t+1)) in pure Python and returns the best L1 seen.
+    Used to check that the GNN converges to a bound at least as good,
+    and (return_lam=True) to generate λ* targets for the supervised warm-up
+    (see train_scaled_DLD_sd_edit.py::warmup_on_roots, same use as
+    verify_sld in train_SLD_sd_edit.py).
 
-    lam_init : (N_z, m, n_g) float64 ; None = cold start λ=0.
+    lam_init: (N_z, m, n_g) float64; None = cold start λ=0.
     """
     N_z = data.N_z
     N   = data.N
@@ -775,9 +775,9 @@ def verify_dld(
 
         x_theta = (cost > 0).astype(np.float64)
 
-        # Batché via le solveur C++ quand disponible (cf. lagrangian_dld) —
-        # sans ce chemin, T itérations x N_z*m sous-problèmes en B&B Python
-        # pur devient prohibitif dès que N_z ou m grandit un peu.
+        # Batched through the C++ solver when available (see lagrangian_dld) —
+        # without this path, T iterations x N_z*m subproblems in pure Python B&B
+        # become prohibitive as soon as N_z or m grows a little.
         if _USE_CPP_BNB:
             x_zeta = _cpp_solve_zeta_batch(
                 cost.reshape(N_z * m, n_g).astype(np.float64),
@@ -840,10 +840,10 @@ def verify_dld(
 
 def overfit_one_graph(data: pyg_data.Data, n_epochs: int = 1000, lr: float = 1e-3):
     """
-    Sanity-check d'architecture : entraîne le GNN sur un seul graphe avec la
-    vraie borne DLD comme loss. Doit converger vers ≤ L1(λ=0), sinon
-    l'architecture (graphe/pooling/head) a un problème avant même de passer
-    à l'entraînement multi-instances.
+    Architecture sanity check: trains the GNN on a single graph with the
+    actual DLD bound as loss. Must converge to ≤ L1(λ=0), otherwise
+    the architecture (graph/pooling/head) has a problem even before moving
+    to multi-instance training.
     """
     device = torch.device("cpu")
     data   = data.to(device)

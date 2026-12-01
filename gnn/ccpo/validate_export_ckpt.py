@@ -1,7 +1,7 @@
 """
-validate_export_ckpt.py — vérifie un export TorchScript batché (ccpo_gnn_scriptable_batched.py) face au modèle eager
-du checkpoint source, sur des nœuds réels (groupes même instance / même n_free = contrat de batching du B&B).
-Usage : python validate_export_ckpt.py CKPT SCRIPTED --data_dir D
+validate_export_ckpt.py — checks a batched TorchScript export (ccpo_gnn_scriptable_batched.py) against the eager model
+of the source checkpoint, on real nodes (groups with the same instance / same n_free = batching contract of the B&B).
+Usage: python validate_export_ckpt.py CKPT SCRIPTED --data_dir D
 """
 from __future__ import annotations
 

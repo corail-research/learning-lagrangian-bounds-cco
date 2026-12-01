@@ -1,10 +1,10 @@
 /*
- * main_gecode.cpp — CLI pour le B&B Gecode + borne SLD.
+ * main_gecode.cpp — CLI for the Gecode B&B + SLD bound.
  *
- * Usage :
+ * Usage:
  *   bab_mkp_gecode  <dataset.txt>  [epsilon]  [T_node]  [time_limit_s]  [replication]
  *
- * Exemple :
+ * Example:
  *   bab_mkp_gecode  test_paper/mkp/instances/instance_n15_m5_N100_seed43.txt
  *   bab_mkp_gecode  test_paper/mkp/instances/instance_n15_m5_N100_seed43.txt 0.1 30 120 2
  */
@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-// ── Loader (copie locale pour éviter la dépendance sur bab_mkp.cpp) ──────────
+// ── Loader (local copy to avoid depending on bab_mkp.cpp) ────────────────────
 
 struct MKPInst {
     Vec1d c; Vec1d p; Vec3d A; Vec2d b;
@@ -85,16 +85,16 @@ int main(int argc, char* argv[])
     double      time_limit  = (argc > 4) ? std::stod(argv[4]) : 120.0;
     int         replication = (argc > 5) ? std::stoi(argv[5]) : 0;
     int         T_root      = (argc > 6) ? std::stoi(argv[6])  : 200;
-    // mode : "sld" (défaut), "dld", "gnn" (borne one-shot pré-entraînée à
-    // CHAQUE nœud), "gnn_root" (même borne one-shot, mais UNE SEULE FOIS à la
-    // racine — REF ensuite), "gnn_batched" (borne GNN one-shot sd_edit/native,
-    // mais calculée par LOTS de K nœuds en un seul forward — cf.
-    // gecode_bab_gnn_batched.hpp, validé sur le sweep de robustesse job
-    // 16406490 : mêmes optimaux que REF/gnn sur tout n∈{10,20}×N∈{20,50,100,500})
-    // "gnn_batched_dld" (équivalent DLD de gnn_batched — cf.
-    // gecode_bab_dld_gnn_batched.hpp, backend natif uniquement) ou "ref"
-    // (squelette SLD nu, sans borne — référence pour isoler l'effet du
-    // branchement/incumbent/moteur DFS de l'effet de la borne elle-même).
+    // mode: "sld" (default), "dld", "gnn" (pre-trained one-shot bound at
+    // EACH node), "gnn_root" (same one-shot bound, but ONLY ONCE at the
+    // root — REF afterwards), "gnn_batched" (one-shot sd_edit/native GNN bound,
+    // but computed in BATCHES of K nodes in a single forward — see
+    // gecode_bab_gnn_batched.hpp, validated on a robustness
+    // sweep: same optima as REF/gnn over all n∈{10,20}×N∈{20,50,100,500})
+    // "gnn_batched_dld" (DLD equivalent of gnn_batched — see
+    // gecode_bab_dld_gnn_batched.hpp, native backend only) or "ref"
+    // (bare SLD skeleton, without bound — reference to isolate the effect of the
+    // branching/incumbent/DFS engine from the effect of the bound itself).
     std::string mode_str    = (argc > 7) ? argv[7] : "sld";
     BoundMode   bound_mode  = (mode_str == "dld")          ? BoundMode::DLD
                             : (mode_str == "gnn")            ? BoundMode::GNN
@@ -102,71 +102,71 @@ int main(int argc, char* argv[])
                             : (mode_str == "gnn_root_dld") ? BoundMode::GNN_ROOT_DLD
                             : (mode_str == "ref")            ? BoundMode::REF
                                                              : BoundMode::SLD;
-    // patience : "patience" active le mode convergence, sinon itérations fixes
-    // (ignoré en mode gnn : pas de sous-gradient à faire converger)
+    // patience: "patience" enables the convergence mode, otherwise fixed iterations
+    // (ignored in gnn mode: no subgradient to converge)
     bool        patience    = (argc > 8) && std::string(argv[8]) == "patience";
     double      patience_tol = (argc > 9) ? std::stod(argv[9]) : 0.1;
     // Mode gnn uniquement : checkpoint requis, device/python_exe optionnels.
     std::string gnn_checkpoint = (argc > 10) ? argv[10] : "";
     std::string gnn_device     = (argc > 11) ? argv[11] : "cpu";
     std::string gnn_python_exe = (argc > 12) ? argv[12] : "python3";
-    // gnn_backend / gnn_variant : seuls "native" (LibTorch en-process) et "sd_edit"
-    // sont disponibles ; arguments conservés pour la compatibilité des scripts.
+    // gnn_backend / gnn_variant: only "native" (in-process LibTorch) and "sd_edit"
+    // are available; arguments kept for compatibility with the scripts.
     std::string gnn_backend    = (argc > 13) ? argv[13] : "native";
     std::string gnn_variant    = (argc > 14) ? argv[14] : "sd_edit";
-    // gnn_min_depth_frac : mode gnn uniquement (ignoré ailleurs, y compris
-    // gnn_root) — saute l'appel GNN tant que depth/n < ce seuil (cf. doc sur
-    // MKPSharedData::gnn_min_depth_frac, gecode_bab.hpp). Défaut 0.0 =
-    // comportement historique (borne calculée à chaque nœud dès la racine).
+    // gnn_min_depth_frac: gnn mode only (ignored elsewhere, including
+    // gnn_root) — skips the GNN call while depth/n < this threshold (see the doc of
+    // MKPSharedData::gnn_min_depth_frac, gecode_bab.hpp). Default 0.0 =
+    // historical behavior (bound computed at each node from the root).
     double      gnn_min_depth_frac = (argc > 15) ? std::stod(argv[15]) : 0.0;
-    // gnn_min_gap_frac : mode gnn uniquement — saute l'appel GNN si le proxy
-    // local gap_rel = (obj.max()-obj.min())/obj.max() dépasse ce seuil (cf.
-    // doc sur MKPSharedData::gnn_min_gap_frac, gecode_bab.hpp). Défaut 0.0 =
-    // jamais sauté (comportement historique).
+    // gnn_min_gap_frac: gnn mode only — skips the GNN call if the local
+    // proxy gap_rel = (obj.max()-obj.min())/obj.max() exceeds this threshold (see the
+    // doc of MKPSharedData::gnn_min_gap_frac, gecode_bab.hpp). Default 0.0 =
+    // never skipped (historical behavior).
     double      gnn_min_gap_frac   = (argc > 16) ? std::stod(argv[16]) : 0.0;
-    // gnn_max_depth_frac : mode gnn uniquement — symétrique de
-    // gnn_min_depth_frac, saute l'appel GNN dès que depth/n dépasse ce seuil
-    // (cf. doc sur MKPSharedData::gnn_max_depth_frac, gecode_bab.hpp). Défaut
-    // 1.0 = jamais sauté (comportement historique).
+    // gnn_max_depth_frac: gnn mode only — symmetric of
+    // gnn_min_depth_frac, skips the GNN call as soon as depth/n exceeds this threshold
+    // (see the doc of MKPSharedData::gnn_max_depth_frac, gecode_bab.hpp). Default
+    // 1.0 = never skipped (historical behavior).
     double      gnn_max_depth_frac = (argc > 17) ? std::stod(argv[17]) : 1.0;
-    // K : mode gnn_batched uniquement (ignoré ailleurs) — taille de bucket
-    // pour le forward GNN groupé. Argument 18 (PAS 17 : gnn_max_depth_frac
-    // occupe déjà cette position pour le mode gnn/gnn_root). Défaut 64 :
-    // valeur intermédiaire choisie entre les deux K effectivement mesurés sur
-    // le sweep de robustesse (job 16406490, n∈{10,20}×N∈{20,50,100,500}) —
-    // K=32 (meilleur à N=500 : 131s vs 137s pour K=128) et K=128 (légèrement
-    // meilleur à N≤100). K=64 lui-même N'A PAS été mesuré — extrapolation,
-    // pas une valeur validée.
+    // K: gnn_batched mode only (ignored elsewhere) — bucket size
+    // for the grouped GNN forward. Argument 18 (NOT 17: gnn_max_depth_frac
+    // already takes this position for the gnn/gnn_root mode). Default 64:
+    // intermediate value chosen between the two K actually measured on
+    // a robustness sweep (n∈{10,20}×N∈{20,50,100,500}) —
+    // K=32 (best at N=500: 131 s vs 137 s for K=128) and K=128 (slightly
+    // better at N≤100). K=64 itself was NOT measured there — extrapolation,
+    // not a validated value.
     int         gnn_batched_K      = (argc > 18) ? std::stoi(argv[18]) : 64;
-    // gnn_batched_max_depth_frac : mode gnn_batched uniquement — symétrique de
-    // gnn_max_depth_frac (mode gnn), mais appliqué bucket par bucket (chaque
-    // pending[ng_depth] est déjà un bucket de profondeur homogène) : au-delà
-    // de ce seuil, l'enfant est traité immédiatement (obj.max() post-CP, pas
-    // de borne GNN), cf. doc gecode_bab_gnn_batched.hpp. Argument 19 (pas 18,
-    // déjà pris par K). Défaut 1.0 = jamais de bypass (comportement historique).
+    // gnn_batched_max_depth_frac: gnn_batched mode only — symmetric of
+    // gnn_max_depth_frac (gnn mode), but applied bucket by bucket (each
+    // pending[ng_depth] is already a bucket of homogeneous depth): beyond
+    // this threshold, the child is processed immediately (post-CP obj.max(), no
+    // GNN bound), see the doc in gecode_bab_gnn_batched.hpp. Argument 19 (not 18,
+    // already taken by K). Default 1.0 = never bypassed (historical behavior).
     double      gnn_batched_max_depth_frac = (argc > 19) ? std::stod(argv[19]) : 1.0;
-    // zeta_method : modes sld ET gnn_batched (ignoré ailleurs — gnn/gnn_root
-    // non-batché pas encore câblés) — méthode utilisée pour résoudre ζ_i.
-    // "bnb" (défaut, historique/prod) ou "surrogate" (borne de branchement
-    // agrégée au lieu du min de m relaxations séparées) :
-    //   - mode sld : MKPProblemBnB vs MKPProblemBnBSurrogate (gecode_bab.hpp
+    // zeta_method: sld AND gnn_batched modes (ignored elsewhere — non-batched gnn/gnn_root
+    // not wired yet) — method used to solve ζ_i.
+    // "bnb" (default, historical/production) or "surrogate" (aggregated
+    // branching bound instead of the min of m separate relaxations):
+    //   - sld mode: MKPProblemBnB vs MKPProblemBnBSurrogate (gecode_bab.hpp
     //     / MKPSharedData::use_surrogate_zeta, solver_generic/mkp/).
-    //   - mode gnn_batched : ζ_i résolu APRÈS la prédiction λ du GNN (calcul
-    //     de L1(λ)) via solve_zeta_batch vs solve_zeta_batch_surrogate
-    //     (bnb_solver.cpp, cf. GNNSdEditNativeBatched::use_surrogate_zeta).
-    // Même valeur ζ_i exacte dans les deux méthodes (seule la preuve
-    // d'optimalité interne diffère) — validé ×2.25 plus rapide dans le B&B
-    // SLD séquentiel (n=20/N=100). Argument 21 (20 déjà pris par
-    // gnn_batched_max_depth_frac, mode gnn_batched).
+    //   - gnn_batched mode: ζ_i solved AFTER the λ prediction of the GNN (computation
+    //     of L1(λ)) through solve_zeta_batch vs solve_zeta_batch_surrogate
+    //     (bnb_solver.cpp, see GNNSdEditNativeBatched::use_surrogate_zeta).
+    // Same exact ζ_i value with both methods (only the internal optimality
+    // proof differs) — validated ×2.25 faster in the sequential SLD
+    // B&B (n=20/N=100). Argument 21 (20 already taken by
+    // gnn_batched_max_depth_frac, gnn_batched mode).
     std::string zeta_method_str = (argc > 20) ? argv[20] : "bnb";
     bool        use_surrogate_zeta = (zeta_method_str == "surrogate");
-    // gnn_node_stride : mode gnn_batched uniquement (ignoré ailleurs) — 1
-    // candidat GNN sur gnn_node_stride obtient réellement sa borne, les
-    // autres sont bypassés comme gnn_max_depth_frac (cf. doc sur ce
-    // paramètre, gecode_bab_gnn_batched.hpp). Défaut 1 = jamais de bypass
-    // (comportement historique). Argument 22.
+    // gnn_node_stride: gnn_batched mode only (ignored elsewhere) — 1
+    // GNN candidate out of gnn_node_stride actually gets its bound, the
+    // others are bypassed as with gnn_max_depth_frac (see the doc of this
+    // parameter, gecode_bab_gnn_batched.hpp). Default 1 = never bypassed
+    // (historical behavior). Argument 22.
     int         gnn_node_stride = (argc > 21) ? std::stoi(argv[21]) : 1;
-    // gnn_batched_backend : mode gnn_batched uniquement ; seul "native" est disponible. Argument 23.
+    // gnn_batched_backend: gnn_batched mode only; only "native" is available. Argument 23.
     std::string gnn_batched_backend = (argc > 22) ? argv[22] : "native";
 
     if ((mode_str == "gnn_batched" || mode_str == "gnn_batched_dld") && gnn_checkpoint.empty()) {
@@ -195,11 +195,11 @@ int main(int argc, char* argv[])
 
     MKPInst inst = load_song_local(dataset, replication);
 
-    // ── mode=gnn_batched : moteur DFS + backend GNN entièrement séparés
-    // (solve_gecode_bab_mkp_gnn_batched, gecode_bab_gnn_batched.hpp) — ne
-    // partage ni BoundMode ni MKPSpaceSLD/solve_gecode_bab_mkp avec les
-    // autres modes, donc traité à part ici et retourne avant le chemin SLD/
-    // DLD/GNN/GNN_ROOT/REF ci-dessous (intact, non modifié par ce merge).
+    // ── mode=gnn_batched: DFS engine + GNN backend fully separate
+    // (solve_gecode_bab_mkp_gnn_batched, gecode_bab_gnn_batched.hpp) — shares
+    // neither BoundMode nor MKPSpaceSLD/solve_gecode_bab_mkp with the
+    // other modes, hence handled separately here and returns before the SLD/
+    // DLD/GNN/GNN_ROOT/REF path below.
     if (mode_str == "gnn_batched") {
         std::cout << "═══════════════════════════════════════════════════\n";
         std::cout << "  CCMKP — Gecode BAB + borne GNN BATCHÉE (K=" << gnn_batched_K
@@ -276,11 +276,11 @@ int main(int argc, char* argv[])
         return 0;
     }
 
-    // ── mode=gnn_batched_dld : équivalent DLD de gnn_batched ci-dessus —
-    // même moteur DFS+bucketing (solve_gecode_bab_mkp_dld_gnn_batched,
-    // gecode_bab_dld_gnn_batched.hpp), même CLI, seul le backend GNN et la
-    // borne changent (ζ_{i,j} par (scénario,contrainte) au lieu de ζ_i par
-    // scénario). Seul gnn_batched_backend="native" est disponible.
+    // ── mode=gnn_batched_dld: DLD equivalent of gnn_batched above —
+    // same DFS+bucketing engine (solve_gecode_bab_mkp_dld_gnn_batched,
+    // gecode_bab_dld_gnn_batched.hpp), same CLI, only the GNN backend and the
+    // bound change (ζ_{i,j} per (scenario,constraint) instead of ζ_i per
+    // scenario). Only gnn_batched_backend="native" is available.
     if (mode_str == "gnn_batched_dld") {
         if (gnn_batched_backend != "native") {
             std::cerr << "Erreur : mode=gnn_batched_dld ne supporte que "
@@ -411,10 +411,10 @@ int main(int argc, char* argv[])
     if (bound_mode == BoundMode::REF) {
         std::cout << "  Borne UB à la racine      : N/A (mode ref, pas de borne)\n";
     } else {
-        // Avec gnn_min_depth_frac > 0, le premier appel qui calcule réellement
-        // la borne n'est plus à la racine (depth 0) mais au premier nœud
-        // atteignant le seuil — le libellé le précise pour éviter de lire
-        // "à la racine" à tort.
+        // With gnn_min_depth_frac > 0, the first call that actually computes
+        // the bound is no longer at the root (depth 0) but at the first node
+        // reaching the threshold — the label says so to avoid wrongly reading
+        // "at the root".
         const bool gated_root = (bound_mode == BoundMode::GNN &&
                                   (gnn_min_depth_frac > 0.0 || gnn_min_gap_frac > 0.0));
         std::cout << "  Borne UB à la racine      : " << res.root_bound_value
@@ -425,7 +425,7 @@ int main(int argc, char* argv[])
     }
     std::cout << "  Incumbent initial (greedy): " << res.greedy_value  << "\n\n";
 
-    // Nombre de nœuds dans l'arbre naïf (énumération complète sur x) : 2^n
+    // Number of nodes in the naive tree (full enumeration over x): 2^n
     long long naive_nodes = 1LL << inst.n;  // 2^n feuilles
 
     std::cout << std::setprecision(0);
@@ -511,11 +511,11 @@ int main(int argc, char* argv[])
                   << " ms  (hors pré-chauffage GNN)\n";
     std::cout << "═══════════════════════════════════════════════════\n";
 
-    // ── Statistiques par profondeur ───────────────────────────────────────────
-    // Objectif : repérer la depth au-delà de laquelle calculer la borne ne
-    // provoque plus aucun fail (fails_from_bound == 0), pour évaluer si on
-    // peut arrêter de l'appeler passé ce seuil. Vide en mode REF (aucune borne
-    // calculée). depth = nombre d'items x déjà fixés (0 = racine, n = feuille).
+    // ── Per-depth statistics ──────────────────────────────────────────────────
+    // Goal: spot the depth beyond which computing the bound no longer
+    // causes any fail (fails_from_bound == 0), to assess whether one
+    // can stop calling it past this threshold. Empty in REF mode (no bound
+    // computed). depth = number of items x already fixed (0 = root, n = leaf).
     if (bound_mode != BoundMode::REF && !res.nodes_by_depth.empty()) {
         std::cout << "\n  --- utilité de la borne par profondeur ---\n";
         std::cout << "  depth   nodes  ub_tightened  fails_from_bound   %tightened   %fails   ms/nœud   %temps_borne\n";
@@ -546,12 +546,12 @@ int main(int argc, char* argv[])
                        << (t_bound_by_depth_total > 0 ? 100.0 * tb / t_bound_by_depth_total : 0.0) << "%\n";
         }
         if (last_fail_depth >= 0) {
-            // Coût cumulé de la borne pour toutes les depths STRICTEMENT
-            // au-delà de last_fail_depth — ce qui serait économisé en coupant
-            // le calcul de la borne à ce seuil (fails_from_bound == 0 partout
-            // au-delà, donc aucun élagage immédiat perdu par cet arrêt — les
-            // resserrements non-fail (ub_tightened) au-delà du seuil restent,
-            // eux, une perte potentielle non quantifiée ici, cf. commentaire).
+            // Cumulative cost of the bound for all depths STRICTLY
+            // beyond last_fail_depth — what would be saved by cutting
+            // the bound computation at this threshold (fails_from_bound == 0 everywhere
+            // beyond, so no immediate pruning lost by this cut — the
+            // non-fail tightenings (ub_tightened) beyond the threshold remain,
+            // however, a potential loss not quantified here, see the comment).
             double t_beyond = 0.0;
             for (size_t d = last_fail_depth + 1; d < res.t_bound_by_depth.size(); ++d)
                 t_beyond += res.t_bound_by_depth[d];

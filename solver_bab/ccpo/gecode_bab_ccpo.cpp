@@ -1,9 +1,9 @@
 /*
- * gecode_bab_ccpo.cpp — Implémentation de greedy_ccpo et solve_gecode_bab_ccpo.
+ * gecode_bab_ccpo.cpp — Implementation of greedy_ccpo and solve_gecode_bab_ccpo.
  *
- * Boucle DFS manuelle copiée du patron de solve_gecode_bab_mkp
- * (solver_bab/mkp/gecode_bab.cpp), réduite au strict REF : aucun more(),
- * aucune borne, aucune statistique par profondeur.
+ * Manual DFS loop copied from the pattern of solve_gecode_bab_mkp
+ * (solver_bab/mkp/gecode_bab.cpp), reduced to strict REF: no more(),
+ * no bound, no per-depth statistics.
  */
 
 #include "gecode_bab_ccpo.hpp"
@@ -12,15 +12,15 @@
 #include <tuple>
 
 // ═════════════════════════════════════════════════════════════════════════
-// greedy_ccpo — incumbent initial simple
+// greedy_ccpo — simple initial incumbent
 // ═════════════════════════════════════════════════════════════════════════
 //
-// Sélectionne les k actifs de meilleur ratio rendement/risque, alloue Q en
-// remplissant chacun à U (ou moins pour respecter les bornes des slots
-// restants), puis vérifie la contrainte de chance. AUCUNE logique de
-// réparation si le résultat est infaisable (choix assumé pour cette première
-// version -- cf. gecode_bab_ccpo.hpp) : dans ce cas on retourne feasible=false
-// et le B&B part sans incumbent, juste plus lentement.
+// Selects the k assets with the best return/risk ratio, allocates Q by
+// filling each one up to U (or less to respect the bounds of the remaining
+// slots), then checks the chance constraint. NO repair
+// logic if the result is infeasible (deliberate choice for this first
+// version -- see gecode_bab_ccpo.hpp): in that case feasible=false is returned
+// and the B&B starts without an incumbent, just more slowly.
 
 GreedyCCPOResult greedy_ccpo(
     int n, int N, int k, int Q, int L, int U,
@@ -97,11 +97,11 @@ CCPOResult solve_gecode_bab_ccpo(
     shared.T_node = T_node;
     shared.omp_threads = omp_threads;
 
-    // Infaisabilité globale par presolve : si plus de scénarios sont
-    // PROUVÉS infaisables (cf. CCPOSharedData::infeasible_scenario) que la
-    // marge de tolérance ne le permet (N - min_feas), aucun q ne peut
-    // jamais satisfaire la contrainte de chance -- inutile de construire le
-    // moindre nœud B&B. Court-circuit avant même le glouton.
+    // Global infeasibility through the presolve: if more scenarios are
+    // PROVEN infeasible (see CCPOSharedData::infeasible_scenario) than the
+    // tolerance margin allows (N - min_feas), no q can
+    // ever satisfy the chance constraint -- no point in building a
+    // single B&B node. Short-circuit even before the greedy.
     if (shared.n_infeasible > N - min_feas) {
         CCPOResult res;
         res.objective = std::numeric_limits<double>::quiet_NaN();
@@ -140,7 +140,7 @@ CCPOResult solve_gecode_bab_ccpo(
             best_val = root->obj.val(); has_incumbent = true;
             best = root; ++incumbent_impr;
         } else {
-            delete root;  // infaisable dès la racine
+            delete root;  // infeasible from the root
         }
     }
 
@@ -177,12 +177,12 @@ CCPOResult solve_gecode_bab_ccpo(
 
             if (cst == SS_FAILED) { ++fails; delete child; continue; }
 
-            // Borne (SLD) calculée seulement APRÈS que la propagation CP native
-            // ait eu sa chance de tuer le nœud gratuitement -- more() est un
-            // no-op rapide en mode REF ou sur une feuille (q entièrement fixé),
-            // cf. CCPOSpaceSLD::more().
+            // Bound (SLD) computed only AFTER the native CP propagation
+            // had its chance to kill the node for free -- more() is a
+            // fast no-op in REF mode or on a leaf (q fully fixed),
+            // see CCPOSpaceSLD::more().
             if (child->more()) {
-                cst = child->status();  // repropage la borne fraîchement postée
+                cst = child->status();  // repropagates the freshly posted bound
                 if (cst == SS_FAILED) { ++fails; delete child; continue; }
             }
 
@@ -238,7 +238,7 @@ CCPOResult solve_gecode_bab_ccpo(
         res.status    = timed_out ? "FEASIBLE" : "OPTIMAL";
         delete best;
     } else if (greedy.feasible) {
-        // L'incumbent glouton (faisable) sert à élaguer mais n'est pas stocké dans `best` : jamais amélioré => il EST la solution finale.
+        // The (feasible) greedy incumbent is used for pruning but is not stored in `best`: never improved => it IS the final solution.
         res.objective = greedy.value;
         res.feasible  = true;
         res.optimal   = !timed_out;

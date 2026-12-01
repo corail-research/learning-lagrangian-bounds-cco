@@ -1,19 +1,19 @@
 """
-ccpo_lagrangian_autograd.py — torch.autograd.Function maison pour L(λ) du CCPO.
+ccpo_lagrangian_autograd.py — custom torch.autograd.Function for the CCPO L(λ).
 
-Enveloppe evaluate_ccpo_lagrangian_c (solver_bab/ccpo/ccpo_lagrangian_bind.cpp,
-compilé en .so, appelé via ctypes -- même patron que gnn/bnb_solver.cpp côté
-MKP) via le théorème de l'enveloppe : forward = appel C++ (calcule L(λ) ET le
-sous-gradient exact en une seule passe -- cf. evaluate_ccpo_lagrangian dans
-ccpo_sld.hpp) ; backward = renvoie directement ce sous-gradient (pas de
-différentiation automatique à travers theta_solve/zeta_solve, tous deux du
-code combinatoire non différentiable).
+Wraps evaluate_ccpo_lagrangian_c (solver_bab/ccpo/ccpo_lagrangian_bind.cpp,
+compiled to a .so, called through ctypes -- same pattern as gnn/bnb_solver.cpp on the
+MKP side) through the envelope theorem: forward = C++ call (computes L(λ) AND the
+exact subgradient in a single pass -- see evaluate_ccpo_lagrangian in
+ccpo_sld.hpp); backward = returns this subgradient directly (no
+automatic differentiation through theta_solve/zeta_solve, both
+non-differentiable combinatorial code).
 
-Solidité : L(λ) est une borne supérieure VALIDE de la valeur optimale pour
-N'IMPORTE QUEL λ réel (dualité faible) -- un GNN qui propose n'importe quoi ne peut jamais produire une borne
-invalide, seule sa SERRURE dépend de la qualité de λ. C'est exactement ce qui
-permet d'entraîner un réseau à MINIMISER L(λ) directement comme perte, sans
-label externe (cf. train_ccpo_gnn.py).
+Soundness: L(λ) is a VALID upper bound on the optimal value for
+ANY real λ (weak duality) -- a GNN proposing anything can never produce an
+invalid bound, only its TIGHTNESS depends on the quality of λ. This is exactly what
+allows training a network to MINIMIZE L(λ) directly as a loss, without
+external labels (see train_ccpo_gnn.py).
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ _LIB.evaluate_ccpo_lagrangian_c.argtypes = [
     ctypes.POINTER(ctypes.c_uint8),   # infeasible_scenario
     ctypes.POINTER(ctypes.c_double),  # lambda
     ctypes.POINTER(ctypes.c_int),     # order
-    ctypes.POINTER(ctypes.c_double),  # R_ext -- correctif terme croisé fixé×libre
+    ctypes.POINTER(ctypes.c_double),  # R_ext -- fixed×free cross-term correction
     ctypes.POINTER(ctypes.c_double),  # subgrad_out
     ctypes.POINTER(ctypes.c_double),  # L_out
     ctypes.POINTER(ctypes.c_uint8),   # feasible_out
@@ -79,8 +79,8 @@ def ccpo_zeta_timing_diag(
     infeasible_scenario: np.ndarray, lam: np.ndarray, order: np.ndarray,
     R_ext: np.ndarray | None = None,
 ) -> np.ndarray:
-    """DIAGNOSTIC : temps individuel (ms) de chaque zeta_solve(j), j=0..N-1
-    (sequentiel). Teste la distribution du cout entre scenarios (stragglers ?)."""
+    """DIAGNOSTIC: individual time (ms) of each zeta_solve(j), j=0..N-1
+    (sequential). Tests the distribution of the cost across scenarios (stragglers?)."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
     Sigma = np.ascontiguousarray(Sigma, dtype=np.float64)
     B_vec = np.ascontiguousarray(B_vec, dtype=np.float64)
@@ -122,9 +122,9 @@ def ccpo_zeta_omp_timeline_diag(
     infeasible_scenario: np.ndarray, lam: np.ndarray, order: np.ndarray,
     R_ext: np.ndarray | None = None,
 ) -> None:
-    """DIAGNOSTIC : imprime sur stderr le timeline (thread id, t0, t1) de
-    chaque zeta_solve(j) DANS la boucle OpenMP reelle -- revele si les
-    threads se recouvrent (vrai parallelisme) ou s'executent en serie."""
+    """DIAGNOSTIC: prints on stderr the timeline (thread id, t0, t1) of
+    each zeta_solve(j) INSIDE the actual OpenMP loop -- reveals whether the
+    threads overlap (true parallelism) or run serially."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
     Sigma = np.ascontiguousarray(Sigma, dtype=np.float64)
     B_vec = np.ascontiguousarray(B_vec, dtype=np.float64)
@@ -145,10 +145,10 @@ def ccpo_zeta_omp_timeline_diag(
 
 
 def ccpo_omp_set_num_threads(n: int) -> None:
-    """A appeler APRES import torch si torch.set_num_threads() a ete appele
-    dans ce processus -- torch ecrase omp_set_num_threads() globalement au
-    niveau de libgomp (partagee par tout le processus), ce qui neutralise
-    silencieusement OMP_NUM_THREADS pour ccpo_lagrangian.so aussi (cf. commentaire ccpo_lagrangian_bind.cpp::ccpo_omp_set_num_threads)."""
+    """To be called AFTER import torch if torch.set_num_threads() has been called
+    in this process -- torch overrides omp_set_num_threads() globally at the
+    libgomp level (shared by the whole process), which silently neutralizes
+    OMP_NUM_THREADS for ccpo_lagrangian.so too (see the comment on ccpo_lagrangian_bind.cpp::ccpo_omp_set_num_threads)."""
     _LIB.ccpo_omp_set_num_threads(int(n))
 
 _LIB.solve_ccpo_sld_c.argtypes = [
@@ -184,20 +184,20 @@ def evaluate_ccpo_lagrangian_raw(
     R_ext: np.ndarray | None = None,
     omp_threads: int = 0,
 ) -> tuple[float, np.ndarray, bool]:
-    """omp_threads > 0 : boucle scénario parallélisée OpenMP
-    (evaluate_ccpo_lagrangian_omp_c, résultats identiques au bit près à la
-    version séquentielle). Le nombre de threads est fixé DANS le thread
-    appelant (ICV OpenMP par thread hôte : un omp_set_num_threads fait depuis
-    le thread principal ne s'applique pas aux threads du ThreadPoolExecutor).
+    """omp_threads > 0: scenario loop parallelized with OpenMP
+    (evaluate_ccpo_lagrangian_omp_c, results bit-identical to the
+    sequential version). The number of threads is set IN the calling
+    thread (OpenMP ICV per host thread: an omp_set_num_threads done from
+    the main thread does not apply to the ThreadPoolExecutor threads).
 
-    Appel direct (numpy in, numpy out) -- pas de torch ici, cf. CCPOLagrangian pour l'usage autograd.
+    Direct call (numpy in, numpy out) -- no torch here, see CCPOLagrangian for autograd use.
 
-    R_ext : (N,n) -- correction linéaire externe par scénario (terme croisé
-    fixé×libre, cf. ccpo_sld.hpp "CORRECTIF -- terme croisé"). None ou omis =
-    zéros, valide UNIQUEMENT pour un sous-problème RACINE (aucune variable
-    fixée par l'arbre englobant) -- pour un nœud résiduel réel, l'appelant
-    DOIT fournir le R_ext calculé côté C++ (more()) ou reconstruit à
-    l'identique côté Python (cf. ccpo_graph.CCPOResidualInstance.R_ext)."""
+    R_ext: (N,n) -- external linear correction per scenario (fixed×free
+    cross term, see ccpo_sld.hpp "FIX -- cross term"). None or omitted =
+    zeros, valid ONLY for a ROOT subproblem (no variable
+    fixed by the enclosing tree) -- for an actual residual node, the caller
+    MUST provide the R_ext computed on the C++ side (more()) or rebuilt
+    identically on the Python side (see ccpo_graph.CCPOResidualInstance.R_ext)."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
     Sigma = np.ascontiguousarray(Sigma, dtype=np.float64)
     B_vec = np.ascontiguousarray(B_vec, dtype=np.float64)
@@ -240,12 +240,12 @@ def evaluate_ccpo_lagrangian_omp_raw(
     order: np.ndarray,
     R_ext: np.ndarray | None = None,
 ) -> tuple[float, np.ndarray, bool]:
-    """IDENTIQUE à evaluate_ccpo_lagrangian_raw (même contrat), mais appelle
-    evaluate_ccpo_lagrangian_omp_c (boucle scenario parallelisee OpenMP, cf.
-    ccpo_sld.hpp) -- pour tester correction (doit renvoyer EXACTEMENT les
-    memes L/subgrad/feasible que la version sequentielle, aucune tolerance
-    numerique attendue puisque chaque scenario est independant) et gain de
-    temps ()."""
+    """IDENTICAL to evaluate_ccpo_lagrangian_raw (same contract), but calls
+    evaluate_ccpo_lagrangian_omp_c (scenario loop parallelized with OpenMP, see
+    ccpo_sld.hpp) -- to test correctness (must return EXACTLY the
+    same L/subgrad/feasible as the sequential version, no numerical
+    tolerance expected since each scenario is independent) and the time
+    gain."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
     Sigma = np.ascontiguousarray(Sigma, dtype=np.float64)
     B_vec = np.ascontiguousarray(B_vec, dtype=np.float64)
@@ -280,9 +280,9 @@ def solve_ccpo_sld_raw(
     T: int = 50, rel_tol: float = 1e-3, tol_window: int = 15,
     lambda_init: np.ndarray | None = None,
 ) -> tuple[np.ndarray, float, bool]:
-    """Sous-gradient SLD complet (T itérations) -- calcule λ* de référence,
-    utilisé pour les cibles du préchauffage supervisé (cf.
-    warmup_on_roots côté MKP). Retourne (lambda_star (N,n), L_star, feasible)."""
+    """Full SLD subgradient (T iterations) -- computes the reference λ*,
+    used for the targets of the supervised warm-up (see
+    warmup_on_roots on the MKP side). Returns (lambda_star (N,n), L_star, feasible)."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
     Sigma = np.ascontiguousarray(Sigma, dtype=np.float64)
     B_vec = np.ascontiguousarray(B_vec, dtype=np.float64)
@@ -310,19 +310,19 @@ def solve_ccpo_sld_raw(
 
 class CCPOLagrangian(torch.autograd.Function):
     """
-    forward(lam) -> L(lam) (scalaire), pour une instance résiduelle fixée
-    (passée via `ctx` par les autres arguments, non différentiés).
+    forward(lam) -> L(lam) (scalar), for a fixed residual instance
+    (passed via `ctx` through the other, non-differentiated arguments).
 
-    backward : théorème de l'enveloppe -- le sous-gradient calculé au forward
-    (en même temps que L, une seule passe C++) EST le gradient exact de L par
-    rapport à λ à x* fixé (l'argmax/argmin de theta_solve/zeta_solve). Aucune
-    différentiation à travers ces routines combinatoires n'est nécessaire ni
-    possible -- exactement le même principe que lagrangian_sld_cpp côté MKP.
+    backward: envelope theorem -- the subgradient computed in the forward
+    (together with L, in a single C++ pass) IS the exact gradient of L with
+    respect to λ at fixed x* (the argmax/argmin of theta_solve/zeta_solve). No
+    differentiation through these combinatorial routines is needed or
+    possible -- exactly the same principle as lagrangian_sld_cpp on the MKP side.
 
-    Si le sous-problème est prouvé infaisable (feasible=False), retourne
-    L=NaN et un gradient nul -- l'appelant (boucle d'entraînement) doit
-    filtrer ces exemples AVANT le backward, pas s'appuyer sur ce cas limite
-    pour propager un signal utile (sur SLDResult::feasible).
+    If the subproblem is proven infeasible (feasible=False), returns
+    L=NaN and a zero gradient -- the caller (training loop) must
+    filter out these examples BEFORE the backward, not rely on this edge case
+    to propagate a useful signal (on SLDResult::feasible).
     """
 
     @staticmethod
@@ -346,8 +346,8 @@ class CCPOLagrangian(torch.autograd.Function):
     @staticmethod
     def backward(ctx, grad_output):
         (subgrad,) = ctx.saved_tensors
-        # dL/dlam = subgrad (deja calcule au forward) ; chaine avec grad_output
-        # (scalaire, typiquement 1.0 puisque L est directement la perte).
+        # dL/dlam = subgrad (already computed in the forward); chained with grad_output
+        # (scalar, typically 1.0 since L is directly the loss).
         return (grad_output * subgrad,) + (None,) * 13
 
 
@@ -355,10 +355,10 @@ def ccpo_lagrangian(lam: torch.Tensor, n: int, N: int, k: int, Q: int, L: int, U
                      min_feas: int, cost_base_np: np.ndarray, Sigma_np: np.ndarray,
                      B_vec_np: np.ndarray, infeasible_np: np.ndarray,
                      order_np: np.ndarray, R_ext_np: np.ndarray | None = None) -> torch.Tensor:
-    """Point d'entrée pratique : ccpo_lagrangian(lam, ...) -> L(lam), différentiable en lam.
+    """Convenient entry point: ccpo_lagrangian(lam, ...) -> L(lam), differentiable in lam.
 
-    R_ext_np : (N,n) -- correction linéaire externe (cf. evaluate_ccpo_lagrangian_raw).
-    None = zéros, valide UNIQUEMENT à la racine (cf. docstring ci-dessus)."""
+    R_ext_np: (N,n) -- external linear correction (see evaluate_ccpo_lagrangian_raw).
+    None = zeros, valid ONLY at the root (see the docstring above)."""
     if R_ext_np is None:
         R_ext_np = np.zeros((N, n), dtype=np.float64)
     return CCPOLagrangian.apply(
@@ -379,8 +379,8 @@ _LIB.ccpo_zeta_order_diag_c.restype = None
 
 
 def ccpo_zeta_order_diag(n, N, k, Q, L, U, mode, cost_base, Sigma, B_vec, infeasible, lam, order, R_ext):
-    """DIAGNOSTIC : par scenario (t_ms, noeuds explores, valeur zeta, faisable). mode 0 = ordre
-    `order` commun ; mode 1 = ordre argsort(-cost_j) propre a chaque scenario."""
+    """DIAGNOSTIC: per scenario (t_ms, nodes explored, zeta value, feasible). mode 0 = common
+    `order`; mode 1 = order argsort(-cost_j) specific to each scenario."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
     Sigma = np.ascontiguousarray(Sigma, dtype=np.float64)
     B_vec = np.ascontiguousarray(B_vec, dtype=np.float64)
@@ -399,8 +399,8 @@ def ccpo_zeta_order_diag(n, N, k, Q, L, U, mode, cost_base, Sigma, B_vec, infeas
 
 
 def ccpo_zeta_warm_diag(n, N, k, Q, L, U, warm_mode, cost_base, Sigma, B_vec, infeasible, lam, order, R_ext):
-    """DIAGNOSTIC : zeta_solve par scenario avec warm_mode (0 historique, 1 incumbent glouton, 2 + plafond theta).
-    Retourne (t_ms, noeuds, valeur zeta, faisable, valeur de l'incumbent glouton ou NaN)."""
+    """DIAGNOSTIC: zeta_solve per scenario with warm_mode (0 historical, 1 greedy incumbent, 2 + theta cap).
+    Returns (t_ms, nodes, zeta value, feasible, value of the greedy incumbent or NaN)."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
     Sigma = np.ascontiguousarray(Sigma, dtype=np.float64)
     B_vec = np.ascontiguousarray(B_vec, dtype=np.float64)
@@ -410,7 +410,7 @@ def ccpo_zeta_warm_diag(n, N, k, Q, L, U, warm_mode, cost_base, Sigma, B_vec, in
     R_ext = np.ascontiguousarray(R_ext, dtype=np.float64)
     t = np.zeros(N); nodes = np.zeros(N, dtype=np.int64); val = np.zeros(N)
     feas = np.zeros(N, dtype=np.uint8); warm = np.zeros(N)
-    # argtypes posés ICI (pas à l'import) : l'ancien ccpo_lagrangian.so n'a pas cette fonction.
+    # argtypes set HERE (not at import): the old ccpo_lagrangian.so does not have this function.
     f = _LIB.ccpo_zeta_warm_diag_c
     f.argtypes = _LIB.ccpo_zeta_order_diag_c.argtypes + [ctypes.POINTER(ctypes.c_double)]
     f.restype = None
@@ -424,8 +424,8 @@ def ccpo_zeta_warm_diag(n, N, k, Q, L, U, warm_mode, cost_base, Sigma, B_vec, in
 
 
 def ccpo_zeta_branch_diag(n, N, k, Q, L, U, strategy, warm_mode, cost_base, Sigma, B_vec, infeasible, lam, order, R_ext):
-    """DIAGNOSTIC : zeta_solve_ex par scenario selon la strategie de branchement (cf. ccpo_zeta_branch_diag_c).
-    Retourne (t_ms, noeuds, valeur zeta, faisable)."""
+    """DIAGNOSTIC: zeta_solve_ex per scenario depending on the branching strategy (see ccpo_zeta_branch_diag_c).
+    Returns (t_ms, nodes, zeta value, feasible)."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
     Sigma = np.ascontiguousarray(Sigma, dtype=np.float64)
     B_vec = np.ascontiguousarray(B_vec, dtype=np.float64)
@@ -434,7 +434,7 @@ def ccpo_zeta_branch_diag(n, N, k, Q, L, U, strategy, warm_mode, cost_base, Sigm
     order32 = np.ascontiguousarray(order, dtype=np.int32)
     R_ext = np.ascontiguousarray(R_ext, dtype=np.float64)
     t = np.zeros(N); nodes = np.zeros(N, dtype=np.int64); val = np.zeros(N); feas = np.zeros(N, dtype=np.uint8)
-    f = _LIB.ccpo_zeta_branch_diag_c  # argtypes ici : l'ancien .so n'a pas cette fonction
+    f = _LIB.ccpo_zeta_branch_diag_c  # argtypes here: the old .so does not have this function
     f.argtypes = [
         ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
         ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double),
@@ -467,7 +467,7 @@ def ccpo_zeta_get_config():
 
 
 def ccpo_zeta_set_config2(warm_mode: int, branching: int, infeas_prune: int, inherit_infeas: int) -> None:
-    """Idem ccpo_zeta_set_config + detection d'infaisabilite dans zeta_solve_ex et heritage (defaut de production : 2,1,1,1)."""
+    """Same as ccpo_zeta_set_config + infeasibility detection in zeta_solve_ex and inheritance (production default: 2,1,1,1)."""
     _LIB.ccpo_zeta_set_config2_c.argtypes = [ctypes.c_int] * 4
     _LIB.ccpo_zeta_set_config2_c.restype = None
     _LIB.ccpo_zeta_set_config2_c(int(warm_mode), int(branching), int(infeas_prune), int(inherit_infeas))
@@ -480,18 +480,18 @@ def solve_ccpo_sld_projected(
     mode: str, T: int = 50, rel_tol: float = 1e-3, tol_window: int = 15,
     omp_threads: int = 0,
 ) -> tuple[np.ndarray, float, bool, int]:
-    """Sous-gradient SLD PROJETÉ sur la famille de λ que le GNN peut produire
-    -- cibles de préchauffage cohérentes.
+    """SLD subgradient PROJECTED onto the family of λ that the GNN can produce
+    -- consistent warm-up targets.
 
-    Même schéma que solve_ccpo_sld (ccpo_sld.hpp) : λ0=0, pas 1/sqrt(it+1),
-    meilleur λ retenu, arrêt sur amélioration relative de best_L sur une
-    fenêtre. Seule différence : projection du sous-gradient selon `mode` :
-      "E0"  : lignes presolve-infaisables gelées à 0 (sortie GNN non centrée) ;
-      "E0c" : E0 + Σ_{j∈E} λ_j = 0 (sortie GNN centrée sur E, --center_lam).
-    λ part de 0 et chaque pas reste dans le sous-espace -> le λ retenu y est
-    exactement (à l'arrondi près). Pas d'héritage des preuves d'infaisabilité
-    (n'affecte que le coût de calcul, pas L).
-    Retourne (lambda_best (N,n), L_best, feasible, n_eval)."""
+    Same scheme as solve_ccpo_sld (ccpo_sld.hpp): λ0=0, step 1/sqrt(it+1),
+    best λ kept, stop on the relative improvement of best_L over a
+    window. Only difference: projection of the subgradient according to `mode`:
+      "E0"  : presolve-infeasible rows frozen at 0 (uncentered GNN output);
+      "E0c" : E0 + Σ_{j∈E} λ_j = 0 (GNN output centered over E, --center_lam).
+    λ starts at 0 and each step stays in the subspace -> the kept λ lies in it
+    exactly (up to rounding). No inheritance of the infeasibility proofs
+    (only affects the computation cost, not L).
+    Returns (lambda_best (N,n), L_best, feasible, n_eval)."""
     if mode not in ("E0", "E0c"):
         raise ValueError(f"mode de projection inconnu : {mode}")
     infeas = np.ascontiguousarray(infeasible_scenario, dtype=np.uint8)

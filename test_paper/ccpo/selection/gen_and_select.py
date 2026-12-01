@@ -1,14 +1,14 @@
-"""gen_and_select.py — génération de la campagne de TEST du papier CCPO : pour chaque cellule (n, N), 10 instances FAISABLES.
+"""gen_and_select.py — generation of the TEST campaign of the CCPO paper: for each cell (n, N), 10 FEASIBLE instances.
 
-Protocole (cf. test_paper/ccpo/README.md) :
-  * candidats : seeds i = 100, 110, 120, ... (pas de 10 : le générateur utilise seed et seed+1 ; un pas de 1 ferait réutiliser le flux
-    aléatoire des scénarios de l'instance i comme flux "mère" de l'instance i+1) ; seed = 7_000_000_000 + 100_000*n + 1_000*N + i,
-    disjoint des seeds d'entraînement (>= 7e9 réservé aux tests) et des instances exploratoires déjà vues (i < 100) ;
-  * certificat de faisabilité : un run de REF de T_SCREEN secondes qui trouve un incumbent (statut OPTIMAL/FEASIBLE) OU un glouton faisable ;
-  * rejet : INFEASIBLE (prouvé), indéterminé (TIMEOUT sans incumbent ni glouton), non discrétisable ;
-  * on garde les 10 premiers candidats acceptés (par indice) de chaque cellule ; biais connu : la sélection favorise les instances où REF/glouton
-    trouvent une solution faisable en T_SCREEN s (instances indéterminées écartées, comptées à part).
-Usage : gen_and_select.py <repo> <out_dir> <build_bin> <python_venv> [--ns 8,10,12,15] [--Ns 100,500,1000] [--maxc 40] [--keep 10] [--t_screen 120] [--P 100]"""
+Protocol (see test_paper/ccpo/README.md):
+  * candidates: seeds i = 100, 110, 120, ... (step of 10: the generator uses seed and seed+1; a step of 1 would reuse the random
+    stream of the scenarios of instance i as the "mother" stream of instance i+1); seed = 7_000_000_000 + 100_000*n + 1_000*N + i,
+    disjoint from the training seeds (>= 7e9 reserved for tests) and from the exploratory instances already seen (i < 100);
+  * feasibility certificate: a REF run of T_SCREEN seconds that finds an incumbent (status OPTIMAL/FEASIBLE) OR a feasible greedy solution;
+  * rejection: INFEASIBLE (proven), undetermined (TIMEOUT without incumbent nor greedy solution), not discretizable;
+  * the first 10 accepted candidates (by index) of each cell are kept; known bias: the selection favors the instances where REF/greedy
+    find a feasible solution within T_SCREEN s (undetermined instances discarded, counted separately).
+Usage: gen_and_select.py <repo> <out_dir> <build_bin> <python_venv> [--ns 8,10,12,15] [--Ns 100,500,1000] [--maxc 40] [--keep 10] [--t_screen 120] [--P 100]"""
 import argparse
 import csv
 import shutil

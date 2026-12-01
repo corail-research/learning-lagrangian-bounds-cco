@@ -1,13 +1,13 @@
 #!/bin/bash
-# test_paper/mkp/gnn_vs_subgrad/run_gnn_vs_subgrad_n15.sh — GNN vs sous-gradient à la racine, n = 15.
-# Pour chaque instance (N ∈ {100, 500, 1000}, graines 43..52, borne SLD) :
-#   (a) borne GNN en un seul forward à la racine (mode gnn_root) ;
-#   (b) sous-gradient à froid (mode sld) avec ROOT_SUBGRAD_TRACE=1 et T_root = 3000,
-#       jusqu'à convergence : trace best_upper(t) sur stderr.
-# t* = min{t : best_upper(t) ≤ borne GNN} est calculé ensuite par parse_gnn_vs_subgrad.py.
+# test_paper/mkp/gnn_vs_subgrad/run_gnn_vs_subgrad_n15.sh — GNN vs subgradient at the root, n = 15.
+# For each instance (N ∈ {100, 500, 1000}, seeds 43..52, SLD bound):
+#   (a) GNN bound in a single forward at the root (mode gnn_root);
+#   (b) cold-start subgradient (mode sld) with ROOT_SUBGRAD_TRACE=1 and T_root = 3000,
+#       until convergence: trace of best_upper(t) on stderr.
+# t* = min{t : best_upper(t) ≤ GNN bound} is computed afterwards by parse_gnn_vs_subgrad.py.
 #
-# 30 tâches : idx = tâche - 1, N = [100, 500, 1000][idx / 10], graine = 43 + idx % 10.
-# Soumettre depuis la racine du dépôt :
+# 30 tasks: idx = task - 1, N = [100, 500, 1000][idx / 10], seed = 43 + idx % 10.
+# Submit from the repository root:
 #   sbatch --array=1-30 test_paper/mkp/gnn_vs_subgrad/run_gnn_vs_subgrad_n15.sh
 
 #SBATCH --account=def-qcappart
@@ -20,7 +20,7 @@
 
 set -euo pipefail
 REPO="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
-cd "$REPO"   # les binaires B&B doivent tourner depuis la racine du dépôt
+cd "$REPO"   # the B&B binaries must run from the repository root
 source env/modules_trillium.sh
 source env/setup_gpu_env.sh
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}" MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
@@ -32,7 +32,7 @@ mkdir -p "$OUT/logs"
 BINARY="$REPO/build/solver_bab/bab_mkp_gecode"
 N_VALUES=(100 500 1000)
 T_ROOT=3000
-TIME_LIMIT_S=60   # limite interne du solveur ; la convergence à n = 15 prend < 1700 itérations
+TIME_LIMIT_S=60   # internal limit of the solver; convergence at n = 15 takes < 1700 iterations
 
 IDX=$((SLURM_ARRAY_TASK_ID - 1))
 FORMULATION="sld"
@@ -49,12 +49,12 @@ DATASET="$INSTANCES_DIR/instance_n15_m5_N${N_SCEN}_seed${SEED}.txt"
 TAG="n15_N${N_SCEN}_seed${SEED}_${FORMULATION}"
 echo "# gnn_vs_subgrad n15 — $TAG — job ${SLURM_JOB_ID:-local}_${SLURM_ARRAY_TASK_ID:-0} — nœud $(hostname) — $(date)"
 
-# (a) borne GNN à la racine
+# (a) GNN bound at the root
 "$BINARY" "$DATASET" 0.10 30 30 0 200 "$GNN_MODE" non 0.1 "$CKPT" "${GNN_EXTRA_ARGS[@]}" \
     > "$OUT/logs/gnn_root_${TAG}.log" 2>&1
 grep "racine" "$OUT/logs/gnn_root_${TAG}.log" || echo "[ATTENTION] pas de borne racine (GNN)" >&2
 
-# (b) trace du sous-gradient à froid
+# (b) trace of the cold-start subgradient
 ROOT_SUBGRAD_TRACE=1 "$BINARY" "$DATASET" 0.10 30 "$TIME_LIMIT_S" 0 "$T_ROOT" "$FORMULATION" \
     > "$OUT/logs/subgrad_${TAG}.stdout.log" 2> "$OUT/logs/subgrad_${TAG}.stderr.log"
 grep "racine" "$OUT/logs/subgrad_${TAG}.stdout.log" || echo "[ATTENTION] pas de borne racine (sous-gradient)" >&2

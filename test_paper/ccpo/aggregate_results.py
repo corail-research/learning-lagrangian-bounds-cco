@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-aggregate_results.py — CCPO : réunit les CSV par run (results/ref/, results/ld0/, results/ld/, écrits par parse_result.py) en
-un seul CSV avec en-tête, calcule gap_root_pct hors ligne, et imprime la comparaison REF / LD0 / LD par cellule (n, N).
+aggregate_results.py — CCPO: gathers the per-run CSVs (results/ref/, results/ld0/, results/ld/, written by parse_result.py) into
+a single CSV with a header, computes gap_root_pct offline, and prints the REF / LD0 / LD comparison per cell (n, N).
 
-Usage (depuis la racine du dépôt) :
-  python3 test_paper/ccpo/aggregate_results.py [dossier_resultats] [--out results.csv] [--stat median|mean|geomean]
-  (défaut : test_paper/ccpo/results ; tous les *.csv des sous-dossiers sont lus)
+Usage (from the repository root):
+  python3 test_paper/ccpo/aggregate_results.py [results_folder] [--out results.csv] [--stat median|mean|geomean]
+  (default: test_paper/ccpo/results; all the *.csv of the subfolders are read)
 
-- Optimum d'une instance : objectif d'un run OPTIMAL de cette instance (les trois bras donnent le même).
-- gap_root_pct = 100 · (borne du premier niveau − optimum) / optimum (LD0 et LD ; REF n'a pas de borne lagrangienne).
-- Tableau : statistique (médiane par défaut) sur les runs OPTIMAL de la cellule du temps de résolution (s), du nombre de nœuds
-  et du gap ; (s/t) = résolues / total. Colonnes REF/LD et LD0/LD : statistique, sur les instances résolues par les deux bras,
-  du rapport des temps par instance (> 1 : LD plus rapide) ; pour LD0/LD, nombre d'instances où LD est plus rapide.
+- Optimum of an instance: objective of an OPTIMAL run of this instance (the three arms give the same one).
+- gap_root_pct = 100 · (first-level bound − optimum) / optimum (LD0 and LD; REF has no Lagrangian bound).
+- Table: statistic (median by default) over the OPTIMAL runs of the cell of the solve time (s), the number of nodes
+  and the gap; (s/t) = solved / total. Columns REF/LD and LD0/LD: statistic, over the instances solved by both arms,
+  of the per-instance time ratio (> 1: LD faster); for LD0/LD, number of instances where LD is faster.
 """
 import argparse
 import csv

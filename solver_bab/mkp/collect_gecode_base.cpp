@@ -1,5 +1,5 @@
 /*
- * collect_gecode_base.cpp — B&B Gecode CP pur avec collecte GNN.
+ * collect_gecode_base.cpp — Pure CP Gecode B&B with GNN collection.
  */
 
 #include "collect_gecode_base.hpp"
@@ -42,7 +42,7 @@ NodeRecordBase collect_node_state_base(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// write_instance_line_base  (format identique à gecode_bab_collect)
+// write_instance_line_base  (format identical to gecode_bab_collect)
 // ─────────────────────────────────────────────────────────────────────────────
 
 void write_instance_line_base(
@@ -161,7 +161,7 @@ GecodeSLDResult solve_gecode_bab_mkp_collect_base(
             continue;
         }
 
-        // SS_BRANCH — collecter l'état avant branchement
+        // SS_BRANCH — collect the state before branching
         ++nodes;
         if (depth > max_depth) max_depth = depth;
 

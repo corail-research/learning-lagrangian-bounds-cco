@@ -1,13 +1,13 @@
 #!/bin/bash
-# test_paper/ccpo/selection/select_instances.sh — choix des 10 instances faisables par cellule (protocole de l'article) :
-#   étape 1 (gen_and_select.py) : 40 candidats par cellule (idx = 100, 110, …, 490), un run REF de 120 s chacun ;
-#           accepté si REF trouve un incumbent ou si le glouton est faisable, rejeté si infaisable prouvé, sinon indéterminé ;
-#   étape 2 (stage2_certify.py) : les indéterminés sont repris avec REF et FEAS, 1800 s chacun ;
-#   sélection : les 10 premiers acceptés par indice, étapes 1 et 2 confondues -> instances_list.txt, candidates.csv.
-# Sorties dans $OUT_DIR (défaut $SCRATCH/test_paper_ccpo/selection). La sélection de l'article est figée dans
-# ../instances_list.txt et candidates.csv : un nouveau passage peut en différer (verdicts sous limite de temps, et le
-# binaire actuel inclut le presolve exact, absent du binaire utilisé pour la sélection).
-# Soumettre depuis la racine du dépôt (nœud CPU entier) :
+# test_paper/ccpo/selection/select_instances.sh — choice of the 10 feasible instances per cell (protocol of the paper):
+#   step 1 (gen_and_select.py): 40 candidates per cell (idx = 100, 110, …, 490), one REF run of 120 s each;
+#           accepted if REF finds an incumbent or if the greedy solution is feasible, rejected if proven infeasible, otherwise undetermined;
+#   step 2 (stage2_certify.py): the undetermined ones are rerun with REF and FEAS, 1800 s each;
+#   selection: the first 10 accepted by index, steps 1 and 2 together -> instances_list.txt, candidates.csv.
+# Outputs in $OUT_DIR (default $SCRATCH/test_paper_ccpo/selection). The selection of the paper is frozen in
+# ../instances_list.txt and candidates.csv: a new run may differ from it (verdicts under a time limit, and the
+# current binary includes the exact presolve, absent from the binary used for the selection).
+# Submit from the repository root (whole CPU node):
 #   sbatch test_paper/ccpo/selection/select_instances.sh
 
 #SBATCH --account=def-qcappart
@@ -22,7 +22,7 @@ set -euo pipefail
 REPO="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 cd "$REPO"
 source env/modules_trillium.sh
-# Build CUDA (repéré au stub NVSHMEM) : bibliothèques CUDA nécessaires même sans GPU
+# CUDA build (detected through the NVSHMEM stub): CUDA libraries needed even without a GPU
 [[ -e "$REPO/build/solver_bab/libnvshmem_host.so.3" ]] && source env/setup_gpu_env.sh
 VENV_PATH="${VENV_PATH:-$HOME/venvs/cccp}"
 source "$VENV_PATH/bin/activate"

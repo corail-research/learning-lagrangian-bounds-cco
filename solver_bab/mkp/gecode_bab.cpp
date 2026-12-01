@@ -1,5 +1,5 @@
 /*
- * gecode_bab.cpp — Implémentation de greedy_mkp et solve_gecode_bab_mkp.
+ * gecode_bab.cpp — Implementation of greedy_mkp and solve_gecode_bab_mkp.
  */
 
 #include "gecode_bab.hpp"
@@ -30,8 +30,8 @@ std::pair<double, std::vector<int8_t>> greedy_mkp(
     const int N = static_cast<int>(p.size());
     const int m = static_cast<int>(b[0].size());
 
-    // Tri des items par ratio c_k / poids_surrogate décroissant.
-    // poids_surrogate = Σ_i Σ_j p_i * A_i[j][k] / b_i[j]  (contribution normalisée)
+    // Sort of the items by decreasing ratio c_k / surrogate_weight.
+    // surrogate_weight = Σ_i Σ_j p_i * A_i[j][k] / b_i[j]  (normalized contribution)
     std::vector<int> order(n);
     std::iota(order.begin(), order.end(), 0);
     std::sort(order.begin(), order.end(), [&](int a, int bk) {
@@ -47,7 +47,7 @@ std::pair<double, std::vector<int8_t>> greedy_mkp(
         return ra > rb;
     });
 
-    // Vérification de faisabilité : P(∃j : Σ A_i[j][k] x_k > b_i[j]) ≤ ε
+    // Feasibility check: P(∃j : Σ A_i[j][k] x_k > b_i[j]) ≤ ε
     auto feasible = [&](const std::vector<int8_t>& x) {
         double pv = 0.0;
         for (int i = 0; i < N; ++i) {
@@ -97,27 +97,27 @@ GecodeSLDResult solve_gecode_bab_mkp(
     using Clock = std::chrono::steady_clock;
     auto t0 = Clock::now();
 
-    // ── 1. Solution gloutonne — incumbent initial ─────────────────────────────
-    // On calcule une solution faisable avant de lancer Gecode.
-    // Sa valeur est postée comme contrainte obj >= greedy_int dans le constructeur
-    // de MKPSpaceSLD, ce qui élimine d'emblée les branches sous-optimales.
+    // ── 1. Greedy solution — initial incumbent ────────────────────────────────
+    // A feasible solution is computed before launching Gecode.
+    // Its value is posted as the constraint obj >= greedy_int in the constructor
+    // of MKPSpaceSLD, which eliminates suboptimal branches from the start.
     auto [greedy_val, greedy_x] = greedy_mkp(c, p, A, b, epsilon);
     int greedy_int = static_cast<int>(std::floor(greedy_val * MKPSharedData::SCALE));
 
-    // ── 2. Données partagées ──────────────────────────────────────────────────
+    // ── 2. Shared data ────────────────────────────────────────────────────────
     MKPSharedData shared(n, m, N, epsilon, c, p, A, b, T_node);
     shared.T_root         = T_root;
     shared.bound_mode     = bound_mode;
     shared.patience_mode  = patience_mode;
     shared.patience_tol   = patience_tol;
-    shared.initial_lb_int = greedy_int;   // fournit l'incumbent à l'espace racine
+    shared.initial_lb_int = greedy_int;   // provides the incumbent to the root space
     shared.gnn_min_depth_frac = gnn_min_depth_frac;
     shared.gnn_min_gap_frac   = gnn_min_gap_frac;
     shared.gnn_max_depth_frac = gnn_max_depth_frac;
     shared.use_surrogate_zeta = use_surrogate_zeta;
-    // GNN_COMPARE_BOUND : opt-in (variable d'env, même pattern que
-    // ROOT_SUBGRAD_TRACE) — cf. doc MKPSharedData::gnn_compare_bound.
-    // Absent/non-parsable → 1e18 (désactivé, comportement historique).
+    // GNN_COMPARE_BOUND: opt-in (environment variable, same pattern as
+    // ROOT_SUBGRAD_TRACE) — see the doc of MKPSharedData::gnn_compare_bound.
+    // Missing/unparsable → 1e18 (disabled, historical behavior).
     if (const char* env_bound = std::getenv("GNN_COMPARE_BOUND")) {
         try {
             shared.gnn_compare_bound = std::stod(env_bound);
@@ -125,15 +125,15 @@ GecodeSLDResult solve_gecode_bab_mkp(
             shared.gnn_compare_bound = 1e18;
         }
     }
-    // Découple more() de BoundBrancher::commit() (cf. revue niveau 1 point A) :
-    // la boucle DFS ci-dessous appelle explicitement more() APRÈS un premier
-    // status() de propagation CP pure, pour ne payer le coût de la borne
-    // (SLD/DLD/GNN) que sur les nœuds que le CP seul n'a pas déjà tués.
+    // Decouples more() from BoundBrancher::commit():
+    // the DFS loop below explicitly calls more() AFTER a first
+    // status() of pure CP propagation, so that the cost of the bound
+    // (SLD/DLD/GNN) is only paid on the nodes that CP alone has not already killed.
     shared.defer_bound_to_driver = true;
 
-    // ── 2bis. Modes GNN : backend natif (LibTorch en-process, TorchScript) ─────
-    // Possédé localement (unique_ptr) — shared.gnn_client n'est qu'un pointeur
-    // non-propriétaire, valide pendant toute la résolution.
+    // ── 2bis. GNN modes: native backend (in-process LibTorch, TorchScript) ─────
+    // Owned locally (unique_ptr) — shared.gnn_client is only a non-owning
+    // pointer, valid during the whole solve.
     std::unique_ptr<GNNBoundBackend> gnn_client;
     double t_gnn_warmup_s = 0.0;
     if (bound_mode == BoundMode::GNN || bound_mode == BoundMode::GNN_ROOT ||
@@ -148,9 +148,9 @@ GecodeSLDResult solve_gecode_bab_mkp(
                 "solve_gecode_bab_mkp : seuls gnn_backend=native et gnn_variant=sd_edit "
                 "sont disponibles (reçu \"" + gnn_backend + "\" / \"" + gnn_variant + "\")");
         {
-            // GNN_ROOT_DLD : adaptateur mono-nœud autour du backend batché DLD
-            // (GNNDLDSdEditNativeBatched, batch de taille 1). SLD : GNNSdEditNative
-            // (graphe sd_edit, étoile ancrée au scénario 0).
+            // GNN_ROOT_DLD: single-node adapter around the batched DLD backend
+            // (GNNDLDSdEditNativeBatched, batch of size 1). SLD: GNNSdEditNative
+            // (sd_edit graph, star centered on scenario 0).
             if (bound_mode == BoundMode::GNN_ROOT_DLD)
                 gnn_client = std::make_unique<GNNDLDSdEditNative>(
                     gnn_checkpoint_path, gnn_device, n, m, N, epsilon, c, p, A, b,
@@ -159,18 +159,18 @@ GecodeSLDResult solve_gecode_bab_mkp(
                 gnn_client = std::make_unique<GNNSdEditNative>(
                     gnn_checkpoint_path, gnn_device, n, m, N, epsilon, c, p, A, b);
 
-            // Pré-chauffage TorchScript (identique pour les deux variantes —
-            // même mécanisme JIT "profiling", indépendant de la topologie du
-            // graphe) : l'executor JIT (mode "profiling")
-            // recompile une fois PAR FORME distincte de tenseur d'entrée
-            // (n_g = nb d'items encore libres, qui décroît avec la profondeur
-            // du B&B), puis met le plan compilé en cache indéfiniment — mesuré :
-            // jusqu'à ~0.3s pour la
-            // première rencontre de n_g=20, quasi gratuit ensuite. Sans ce
-            // pré-chauffage, chaque profondeur inédite paie cette taxe une
-            // fois pendant la recherche chronométrée — ici on la paie une
-            // seule fois par valeur de n_g, avant de commencer, pour que le
-            // reste de la recherche ne voie que le régime stable.
+            // TorchScript warm-up (identical for both variants —
+            // same "profiling" JIT mechanism, independent of the topology of the
+            // graph): the JIT executor ("profiling" mode)
+            // recompiles once PER DISTINCT SHAPE of input tensor
+            // (n_g = number of items still free, which decreases with the depth
+            // of the B&B), then caches the compiled plan indefinitely — measured:
+            // up to ~0.3 s for the
+            // first encounter of n_g=20, almost free afterwards. Without this
+            // warm-up, each new depth pays this tax once
+            // during the timed search — here it is paid only
+            // once per value of n_g, before starting, so that the
+            // rest of the search only sees the steady regime.
             {
                 auto t_warm0 = Clock::now();
                 std::vector<int8_t> warm_mask(n, 0);
@@ -178,10 +178,10 @@ GecodeSLDResult solve_gecode_bab_mkp(
                     for (int k = 0; k < n_g; ++k) warm_mask[k] = 2;
                     for (int k = n_g; k < n; ++k) warm_mask[k] = 0;
                     GNNCallTiming warm_timing;
-                    // warm_mask ne fixe jamais rien à 1 (seulement 0/libre) :
-                    // b_res == b (capacité pleine) est donc correct ici, pas
-                    // besoin de le recalculer pour ce simple pré-chauffage de
-                    // formes.
+                    // warm_mask never fixes anything to 1 (only 0/free):
+                    // b_res == b (full capacity) is therefore correct here, no
+                    // need to recompute it for this simple shape
+                    // warm-up.
                     for (int rep = 0; rep < 2; ++rep)
                         gnn_client->query(warm_mask, b, /*curr_cost=*/0.0,
                                           /*depth=*/n - n_g, warm_timing);
@@ -192,20 +192,20 @@ GecodeSLDResult solve_gecode_bab_mkp(
         shared.gnn_client = gnn_client.get();
     }
 
-    // ── 2. DFS B&B avec Gecode Spaces ────────────────────────────────────────
-    // On gère nous-mêmes la pile DFS (LIFO) en utilisant l'API publique de
-    // Gecode : status() / choice() / commit() / clone().
+    // ── 2. DFS B&B with Gecode Spaces ────────────────────────────────────────
+    // We manage the DFS stack (LIFO) ourselves using the public API of
+    // Gecode: status() / choice() / commit() / clone().
     //
-    // Séquence par nœud :
-    //   1. pop(space) depuis la pile (dernier poussé = exploré en premier)
-    //   2. space->status() : propage les contraintes, retourne SS_BRANCH/SS_SOLVED/SS_FAILED
-    //   3. space->choice() : décision de branchement (variable RATIO, valeur 1 en premier)
-    //   4. Pour a ∈ {0,1} :
+    // Sequence per node:
+    //   1. pop(space) from the stack (last pushed = explored first)
+    //   2. space->status(): propagates the constraints, returns SS_BRANCH/SS_SOLVED/SS_FAILED
+    //   3. space->choice(): branching decision (RATIO variable, value 1 first)
+    //   4. For a ∈ {0,1}:
     //      child = space->clone()
     //      child->commit(*c, a)   → BoundBrancher::commit() → more() → obj ≤ ub_int
-    //      child->status()        → propage, y compris obj ≤ ub_int
-    //      push_back(child)       si child_ub > incumbent
-    //   5. delete c ; delete space
+    //      child->status()        → propagates, including obj ≤ ub_int
+    //      push_back(child)       if child_ub > incumbent
+    //   5. delete c; delete space
 
     auto time_ok = [&]() {
         if (time_lim <= 0.0) return true;
@@ -222,7 +222,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
     double  best_val       = greedy_val;
     MKPSpaceSLD* best     = nullptr;
 
-    // Initialiser la racine
+    // Initialize the root
     {
         MKPSpaceSLD* root = new MKPSpaceSLD(&shared);
         SpaceStatus rst = root->status();
@@ -233,14 +233,14 @@ GecodeSLDResult solve_gecode_bab_mkp(
             best_val = root->obj.val() / (double)MKPSharedData::SCALE;
             best = root; ++incumbent_impr;
         } else {
-            delete root;  // infaisable dès la racine
+            delete root;  // infeasible from the root
         }
     }
 
     while (!open.empty() && time_ok()) {
         auto [ub, depth, space] = open.back(); open.pop_back();
 
-        // Élagage par incumbent
+        // Pruning by the incumbent
         if (ub <= best_val + 1e-6) { ++fails; delete space; continue; }
 
         SpaceStatus st = space->status();
@@ -266,27 +266,27 @@ GecodeSLDResult solve_gecode_bab_mkp(
         for (int a = 0; a < 2; ++a) {
             MKPSpaceSLD* child = static_cast<MKPSpaceSLD*>(space->clone());
             child->commit(*c, a);                // fixation seule (defer_bound_to_driver=true,
-                                                   // cf. BoundBrancher::commit()) — more() n'est
-                                                   // PAS appelé ici
-            SpaceStatus cst = child->status();    // propagation CP pure : capacités réifiées,
-                                                   // chance constraint — pas encore de borne
+                                                   // see BoundBrancher::commit()) — more() is
+                                                   // NOT called here
+            SpaceStatus cst = child->status();    // pure CP propagation: reified capacities,
+                                                   // chance constraint — no bound yet
 
             if (cst == SS_FAILED) { ++fails; delete child; continue; }
 
-            // Borne (SLD/DLD/GNN) calculée seulement APRÈS que la
-            // propagation CP native ait eu sa chance de tuer le nœud
-            // gratuitement — cf. revue niveau 1 point A : dans l'ancien
-            // ordre (borne postée depuis commit(), avant tout status()), le
-            // coût GNN complet était payé même sur les nœuds que fails_from_cp
-            // montre déjà tués par le CP seul, indépendamment de la borne.
-            // depth < n : encore en phase de branchement sur x (more() ne
-            // fait rien lors du branchement sur z qui suit, cf. more()) —
-            // more() retourne false si aucune contrainte n'a été postée
-            // (REF, GNN_ROOT déjà réchauffé, gnn_min_depth_frac non atteint,
-            // ou borne qui n'améliore pas obj.max()), auquel cas le second
-            // status() serait pur gaspillage et est sauté.
+            // Bound (SLD/DLD/GNN) computed only AFTER the
+            // native CP propagation had its chance to kill the node
+            // for free: in the old
+            // order (bound posted from commit(), before any status()), the
+            // full GNN cost was paid even on the nodes that fails_from_cp
+            // shows already killed by CP alone, independently of the bound.
+            // depth < n: still in the branching phase on x (more() does
+            // nothing during the branching on z that follows, see more()) —
+            // more() returns false if no constraint was posted
+            // (REF, GNN_ROOT already warmed, gnn_min_depth_frac not reached,
+            // or a bound that does not improve obj.max()), in which case the second
+            // status() would be pure waste and is skipped.
             if (depth < n && child->more()) {
-                cst = child->status();            // repropage la borne fraîchement postée
+                cst = child->status();            // repropagates the freshly posted bound
                 if (cst == SS_FAILED) { ++fails; delete child; continue; }
             }
 
@@ -311,7 +311,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
 
     bool timed_out = !open.empty();   // queue non vide → time limit atteinte
 
-    // Libérer les nœuds restants dans la file
+    // Free the nodes remaining in the queue
     while (!open.empty()) {
         auto [ub, d, sp] = open.back(); open.pop_back();
         delete sp;
@@ -319,7 +319,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
 
     double elapsed = std::chrono::duration<double>(Clock::now() - t0).count();
 
-    // ── 7. Construction du résultat ───────────────────────────────────────────
+    // ── 7. Construction of the result ─────────────────────────────────────────
     GecodeSLDResult res;
     res.greedy_value     = greedy_val;
     res.best_open_ub     = shared.best_open_ub;
@@ -352,14 +352,14 @@ GecodeSLDResult solve_gecode_bab_mkp(
     res.t_bound_by_depth           = shared.t_bound_by_depth;
 
     if (best) {
-        // Dé-scaler l'objectif : best->obj.val() est en unités SCALE
+        // Unscale the objective: best->obj.val() is in SCALE units
         res.objective = static_cast<double>(best->obj.val()) / shared.SCALE;
         res.feasible  = true;
         res.optimal   = !timed_out;
         res.status    = timed_out ? "FEASIBLE" : "OPTIMAL";
         delete best;
     } else {
-        // Aucune solution trouvée : soit infaisable, soit time-out avant la première solution
+        // No solution found: either infeasible, or time-out before the first solution
         res.objective = std::numeric_limits<double>::quiet_NaN();
         res.feasible  = false;
         res.optimal   = false;

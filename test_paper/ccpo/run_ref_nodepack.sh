@@ -1,13 +1,13 @@
 #!/bin/bash
-# test_paper/ccpo/run_ref_nodepack.sh — campagne CCPO de l'article, bras REF : B&B Gecode sans borne lagrangienne, avec la
-# détection exacte de faisabilité résiduelle à chaque nœud (mode `feas` du solveur ; aucun λ, aucun réseau).
-# REF n'utilise pas de GPU : il tourne sur des nœuds CPU entiers de Trillium, PER_NODE instances à la fois, chacune sur
-# CORES cœurs physiques distincts (taskset). Une tâche d'array par paquet de PER_NODE lignes de instances_list.txt.
-# Même binaire, mêmes instances et même arrêt à 23 h 50 que LD/LD0 ; ζ n'y sert qu'au test de faisabilité (coût nul),
-# donc sans l'hybride SCIP.
-# Soumettre depuis la racine du dépôt (nœud de connexion CPU), 120 instances / 8 par nœud :
+# test_paper/ccpo/run_ref_nodepack.sh — CCPO campaign of the paper, REF arm: Gecode B&B without Lagrangian bound, with the
+# exact residual feasibility detection at each node (solver mode `feas`; no λ, no network).
+# REF uses no GPU: it runs on whole Trillium CPU nodes, PER_NODE instances at a time, each on
+# CORES distinct physical cores (taskset). One array task per packet of PER_NODE lines of instances_list.txt.
+# Same binary, same instances and same stop at 23 h 50 as LD/LD0; ζ is only used for the feasibility test (zero cost),
+# hence without the SCIP hybrid.
+# Submit from the repository root (CPU login node), 120 instances / 8 per node:
 #   sbatch --array=1-15 test_paper/ccpo/run_ref_nodepack.sh
-# Reprise : une instance dont le CSV existe déjà est sautée sans rien écraser.
+# Restart: an instance whose CSV already exists is skipped without overwriting anything.
 
 #SBATCH --account=def-qcappart
 #SBATCH --job-name=ccpo_ref
@@ -21,7 +21,7 @@ set -uo pipefail
 REPO="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 cd "$REPO"
 source env/modules_trillium.sh
-# Build CUDA (repéré au stub NVSHMEM) : bibliothèques CUDA nécessaires même sans GPU
+# CUDA build (detected through the NVSHMEM stub): CUDA libraries needed even without a GPU
 [[ -e "$REPO/build/solver_bab/libnvshmem_host.so.3" ]] && source env/setup_gpu_env.sh
 TD="$REPO/test_paper/ccpo"
 source "$TD/campaign_config.env"
@@ -37,7 +37,7 @@ first=$(( (SLURM_ARRAY_TASK_ID - 1) * PER_NODE + 1 )); last=$(( SLURM_ARRAY_TASK
 mapfile -t PHYS < <(lscpu -p=CPU,CORE,SOCKET | grep -v '^#' | awk -F, '!seen[$3","$2]++ {print $1}')
 echo "# nœud $(hostname) — tâche ${SLURM_ARRAY_TASK_ID} : lignes $first-$last — ${#PHYS[@]} cœurs physiques"
 
-run_one() {  # ligne de instances_list.txt, cœurs alloués
+run_one() {  # line of instances_list.txt, allocated cores
   local line=$1 cpus=$2 n N idx seed cert
   read -r n N idx seed cert <<< "$(sed -n "${line}p" "$TD/instances_list.txt")"
   local EP="$INSTANCES_DIR/n${n}_N${N}/i${idx}/ep_000000" TAG="n${n}_N${N}_i${idx}"

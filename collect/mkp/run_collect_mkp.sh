@@ -1,15 +1,15 @@
 #!/bin/bash
-# collect/mkp/run_collect_mkp.sh — Collecte des nœuds d'entraînement du GNN MKP
-# (collect_mkp_samples.py, 10 % des nœuds gardés) pour la grille
-# n∈{10,20} × N∈{20,50,100}, m=5, epsilon=0.1 : 6 tâches d'array indépendantes,
-# 10 000 instances par cellule. Sortie : data/train_base_s10/.
+# collect/mkp/run_collect_mkp.sh — Collection of the training nodes of the MKP GNN
+# (collect_mkp_samples.py, 10 % of the nodes kept) for the grid
+# n∈{10,20} × N∈{20,50,100}, m=5, epsilon=0.1: 6 independent array tasks,
+# 10 000 instances per cell. Output: data/train_base_s10/.
 #
-# Reprise après dépassement de --time : resoumettre le même script. Chaque cellule
-# a son propre seeds_done_n{n}_m{m}_N{N}.txt dans $DEST, restauré au démarrage ;
-# --n_instances est une cible TOTALE, donc une cellule complète ne refait rien.
+# Restart after exceeding --time: resubmit the same script. Each cell
+# has its own seeds_done_n{n}_m{m}_N{N}.txt in $DEST, restored at startup;
+# --n_instances is a TOTAL target, so a complete cell does nothing again.
 #
-# Prérequis : build CPU (cmake -S . -B build -DGNN_DEVICE=cpu && cmake --build build).
-# Soumission (adapter --account / --partition au cluster) :
+# Prerequisite: CPU build (cmake -S . -B build -DGNN_DEVICE=cpu && cmake --build build).
+# Submission (adapt --account / --partition to the cluster):
 #   sbatch collect/mkp/run_collect_mkp.sh
 
 #SBATCH --account=def-qcappart
@@ -27,13 +27,13 @@ REPO="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 COLLECT_BIN="$REPO/build/solver_bab/bab_mkp_gecode_base_collect"
 SCRIPT="$REPO/collect/mkp/collect_mkp_samples.py"
 
-# ── (n, N) selon l'indice du job array ────────────────────────────────────────
+# ── (n, N) from the job array index ──────────────────────────────────────────
 N_VALS=(10 10 10 20 20 20)
 N_SCENS=(20 50 100 20 50 100)
 N_VAL="${N_VALS[$SLURM_ARRAY_TASK_ID]}"
 N_SCEN="${N_SCENS[$SLURM_ARRAY_TASK_ID]}"
 
-# Stockage local rapide (NVMe SLURM, propre à cette tâche)
+# Fast local storage (SLURM NVMe, private to this task)
 LOCAL_OUTDIR="$SLURM_TMPDIR/train"
 LOCAL_STAGING="${LOCAL_OUTDIR}_base"
 LOCAL_S10="${LOCAL_OUTDIR}_base_s10"
@@ -45,7 +45,7 @@ echo "  Job : ${SLURM_JOB_ID:-local}   Array task : ${SLURM_ARRAY_TASK_ID:-0}"
 echo "  Nœud : $(hostname)   n=$N_VAL   N=$N_SCEN"
 echo "======================================================================"
 
-# ── Vérification du binaire ───────────────────────────────────────────────────
+# ── Binary check ─────────────────────────────────────────────────────────────
 if [[ ! -f "$COLLECT_BIN" ]]; then
     echo "ERREUR : binaire introuvable : $COLLECT_BIN"
     echo "Compiler d'abord : cmake -S . -B build -DGNN_DEVICE=cpu && cmake --build build"
@@ -57,20 +57,20 @@ echo "[binaire] Trouvé : $COLLECT_BIN"
 module load python/3.11
 module load scipy-stack
 
-# ── Bibliothèques dynamiques Gecode (node-local pour éviter le throttling Lustre)
+# ── Gecode shared libraries (node-local to avoid Lustre throttling)
 LOCAL_LIB="$SLURM_TMPDIR/lib"
 mkdir -p "$LOCAL_LIB"
 cp "$REPO/external/gecode/lib/"*.so* "$LOCAL_LIB/"
 export LD_LIBRARY_PATH="$LOCAL_LIB:${LD_LIBRARY_PATH:-}"
 
-# ── Restauration des données existantes (reprise sur redémarrage) ────────────
+# ── Restore existing data (restart after a requeue) ──────────────────────────
 mkdir -p "$DEST" "$LOCAL_STAGING" "$LOCAL_S10"
 if [[ -n "$(ls -A "$DEST" 2>/dev/null)" ]]; then
     echo "[init] Restauration depuis $DEST ..."
     rsync -a "$DEST/" "$LOCAL_S10/"
 fi
 
-# ── Sync périodique + finale vers stockage permanent ─────────────────────────
+# ── Periodic + final sync to permanent storage ───────────────────────────────
 do_sync() {
     [[ -d "$LOCAL_S10" ]] || return 0
     rsync -a --append "$LOCAL_S10/" "$DEST/" 2>/dev/null || true

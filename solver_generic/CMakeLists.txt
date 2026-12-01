@@ -1,5 +1,5 @@
-# sld_generic_core : algorithmes de sous-gradient SLD / DLD (génériques) et
-# sous-problèmes MKP (B&B exact, surrogate, DP). Inclus depuis le CMakeLists racine.
+# sld_generic_core: SLD / DLD subgradient algorithms (generic) and
+# MKP subproblems (exact B&B, surrogate, DP). Included from the root CMakeLists.
 
 add_library(sld_generic_core STATIC
     sld_solver.cpp
@@ -18,16 +18,16 @@ target_compile_options(sld_generic_core PRIVATE -O3 -march=native)
 target_link_libraries(sld_generic_core PUBLIC ortools::ortools OpenMP::OpenMP_CXX)
 
 # ── CCPO ──────────────────────────────────────────────────────────────────────
-# ccpo_bound : borne lagrangienne CCPO (sous-problèmes θ / ζ, presolve exact),
-# en en-têtes (ccpo_sld.hpp, ccpo_presolve_exact.hpp).
+# ccpo_bound: CCPO Lagrangian bound (θ / ζ subproblems, exact presolve),
+# header-only (ccpo_sld.hpp, ccpo_presolve_exact.hpp).
 add_library(ccpo_bound INTERFACE)
 target_include_directories(ccpo_bound INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/ccpo)
 
-# ccpo_scip_zeta : ζ résolu par SCIP pour les grands sous-problèmes (hybride
-# B&B / SCIP, activé à l'exécution par CCPO_ZETA_SCIP=1). SCIP 9.0 partagé, celui du
-# module scipoptsuite/9.0.0 sur les clusters Alliance (EBROOTSCIPOPTSUITE). Lien direct
-# vers libscip.so : la cible CMake « libscip » est déjà définie par OR-Tools, qui embarque
-# sa propre copie statique de SCIP.
+# ccpo_scip_zeta: ζ solved by SCIP for the large subproblems (hybrid
+# B&B / SCIP, enabled at run time by CCPO_ZETA_SCIP=1). Shared SCIP 9.0, the one of the
+# scipoptsuite/9.0.0 module on the Alliance clusters (EBROOTSCIPOPTSUITE). Direct link
+# to libscip.so: the CMake target « libscip » is already defined by OR-Tools, which embeds
+# its own static copy of SCIP.
 set(SCIP_PREFIX "$ENV{EBROOTSCIPOPTSUITE}" CACHE PATH "Préfixe d'installation SCIP 9")
 find_path(SCIP_INCLUDE_DIR scip/scip.h PATHS "${SCIP_PREFIX}/include" NO_DEFAULT_PATH)
 find_library(SCIP_LIBRARY scip PATHS "${SCIP_PREFIX}/lib64" "${SCIP_PREFIX}/lib" NO_DEFAULT_PATH)
@@ -35,8 +35,8 @@ if(NOT SCIP_INCLUDE_DIR OR NOT SCIP_LIBRARY)
     message(FATAL_ERROR "SCIP 9 introuvable sous SCIP_PREFIX='${SCIP_PREFIX}' (module load scipoptsuite/9.0.0)")
 endif()
 get_filename_component(SCIP_LIBRARY_DIR "${SCIP_LIBRARY}" DIRECTORY)
-# Dépendances de libscip.so (Ipopt, TBB, BLAS) : trouvées à l'exécution par son propre RPATH,
-# mais l'éditeur de liens a besoin de -rpath-link vers les mêmes dossiers.
+# Dependencies of libscip.so (Ipopt, TBB, BLAS): found at run time through its own RPATH,
+# but the linker needs -rpath-link to the same folders.
 execute_process(COMMAND readelf -d "${SCIP_LIBRARY}" OUTPUT_VARIABLE _scip_dyn ERROR_QUIET)
 string(REGEX MATCH "rpath: \\[([^]]*)\\]" _ "${_scip_dyn}")
 string(REPLACE ":" ";" _scip_rpath "${CMAKE_MATCH_1}")
@@ -52,9 +52,9 @@ target_include_directories(ccpo_scip_zeta PRIVATE ${SCIP_INCLUDE_DIR})
 target_compile_options(ccpo_scip_zeta PRIVATE -O3 -march=native)
 target_link_libraries(ccpo_scip_zeta PUBLIC ccpo_bound ${SCIP_LIBRARY} -Wl,-rpath,${SCIP_LIBRARY_DIR} ${SCIP_RPATH_LINK} OpenMP::OpenMP_CXX)
 
-# Bibliothèques partagées appelées depuis Python (ctypes, gnn/ccpo/ccpo_libs.py) :
-#   ccpo_lagrangian.so : L(λ), sous-gradient, sous-gradient complet (entraînement du GNN CCPO) ;
-#   presolve_exact.so  : presolve exact certifié (recalcul des drapeaux de scénarios, tests).
+# Shared libraries called from Python (ctypes, gnn/ccpo/ccpo_libs.py):
+#   ccpo_lagrangian.so : L(λ), subgradient, full subgradient (training of the CCPO GNN);
+#   presolve_exact.so  : certified exact presolve (recomputation of the scenario flags, tests).
 add_library(ccpo_lagrangian SHARED ccpo/ccpo_lagrangian_bind.cpp)
 target_link_libraries(ccpo_lagrangian PRIVATE ccpo_bound OpenMP::OpenMP_CXX)
 add_library(presolve_exact SHARED ccpo/presolve_bind.cpp)

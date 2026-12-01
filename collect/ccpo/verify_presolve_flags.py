@@ -1,9 +1,9 @@
 """
-verify_presolve_flags.py — contrôle de la copie produite par recompute_presolve_flags.py.
-  1. instance par instance : tous les champs identiques à la source SAUF `infeasible` ;
-  2. (optionnel, --scan) totaux de drapeaux cohérents avec un scan indépendant (JSONL : file, new) ;
-  3. aucune instance devenue globalement infaisable (n_infeasible > N - min_feas) ;
-  4. chaque nœud curaté (nodes_*_feasible.txt) reste faisable sous les nouveaux drapeaux (évaluateur C++, λ = 0).
+verify_presolve_flags.py — check of the copy produced by recompute_presolve_flags.py.
+  1. instance by instance: all fields identical to the source EXCEPT `infeasible`;
+  2. (optional, --scan) flag totals consistent with an independent scan (JSONL: file, new);
+  3. no instance has become globally infeasible (n_infeasible > N - min_feas);
+  4. each curated node (nodes_*_feasible.txt) remains feasible under the new flags (C++ evaluator, λ = 0).
 """
 from __future__ import annotations
 

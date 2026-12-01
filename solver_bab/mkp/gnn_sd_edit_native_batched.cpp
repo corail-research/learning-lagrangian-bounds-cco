@@ -1,25 +1,25 @@
 /*
- * gnn_sd_edit_native_batched.cpp — Implémentation (cf.
+ * gnn_sd_edit_native_batched.cpp — Implementation (see
  * gnn_sd_edit_native_batched.hpp).
  *
- * Différence structurelle avec gnn_sd_edit_native.cpp::build_graph_cpp() :
- * la construction est scindée en deux parties, exactement pour permettre le
- * batching :
- *   - build_features_cpp() : tout ce qui dépend du masque b_res/mask/coût du
- *     membre b (features de nœuds X, contexte 9-dim, A_g/b_res_g/c_g pour ζ)
- *     — appelé UNE FOIS PAR MEMBRE du batch (B fois).
- *   - build_edges_sd_edit_cpp() : la topologie d'arêtes (item_varies clique +
- *     scenario_varies étoile), qui ne dépend QUE de (n_g, N_z) — donc
- *     IDENTIQUE pour tous les membres d'un même batch (même n_g garanti par
- *     l'appelant, cf. gnn_bound_backend_batch.hpp) — appelée UNE SEULE FOIS
- *     par appel query_batch(), puis dupliquée B fois avec offset (bloc-
- *     diagonal, cf. gnn_sd_edit_scriptable_batched.py).
+ * Structural difference with gnn_sd_edit_native.cpp::build_graph_cpp():
+ * the construction is split into two parts, precisely to allow
+ * batching:
+ *   - build_features_cpp(): everything that depends on the b_res/mask/cost of
+ *     member b (node features X, 9-dim context, A_g/b_res_g/c_g for ζ)
+ *     — called ONCE PER MEMBER of the batch (B times).
+ *   - build_edges_sd_edit_cpp(): the edge topology (item_varies clique +
+ *     scenario_varies star), which ONLY depends on (n_g, N_z) — hence
+ *     IDENTICAL for all members of the same batch (same n_g guaranteed by
+ *     the caller, see gnn_bound_backend_batch.hpp) — called ONLY ONCE
+ *     per query_batch() call, then duplicated B times with an offset (block
+ *     diagonal, see gnn_sd_edit_scriptable_batched.py).
  *
- * lagrangian_sld_cpp (calcul de ζ/L1(λ)) reste appelé B fois séparément
- * (une fois par membre, sur ses propres A_g/b_res_g/c_g) — PAS batchable
- * simplement (dépend de données propres à chaque masque), et solve_zeta_batch
- * est déjà parallélisé OpenMP par scénario (pas le goulot ciblé par cette
- * variante).
+ * lagrangian_sld_cpp (computation of ζ/L1(λ)) is still called B times separately
+ * (once per member, on its own A_g/b_res_g/c_g) — NOT easily
+ * batchable (depends on data specific to each mask), and solve_zeta_batch
+ * is already parallelized with OpenMP per scenario (not the bottleneck targeted by this
+ * variant).
  */
 
 #include "gnn_sd_edit_native_batched.hpp"
@@ -48,20 +48,20 @@ extern "C" void solve_zeta_batch_surrogate(int N_z, int m, int n_g, const double
 
 namespace {
 
-// ── Quantités qui ne dépendent QUE de active_x (l'ensemble des items encore
-// libres), jamais de b_res/fp — donc EXACTEMENT réutilisables entre deux
-// nœuds qui partagent le même active_x, indépendamment de quels items ont
-// été fixés à 1 pour y arriver. Extrait de build_features_cpp (ex-lignes
-// 63-77/99-123) pour permettre un cache par active_x dans Impl (cf.
-// Impl::active_x_cache) — motivé par l'instrumentation active_set_counts
-// (26 ensembles distincts sur ~20000 appels).
+// ── Quantities that ONLY depend on active_x (the set of items still
+// free), never on b_res/fp — hence EXACTLY reusable between two
+// nodes that share the same active_x, independently of which items were
+// fixed to 1 to get there. Extracted from build_features_cpp to allow
+// a cache per active_x in Impl (see
+// Impl::active_x_cache) — motivated by the active_set_counts instrumentation
+// (26 distinct sets over ~20000 calls).
 //
-// ⚠️ NE PAS cacher par profondeur/n_g seul (contrairement aux arêtes,
-// cf. edge_cache) : choice() (gecode_bab.hpp:542-545) saute les variables
-// déjà fixées par propagation CP, donc active_x n'est pas une fonction pure
-// de la profondeur — deux nœuds à la même profondeur peuvent avoir des
-// active_x différents. La clé DOIT être l'ensemble exact (cf. active_key
-// dans query_batch), pas n_g/depth.
+// ⚠️ DO NOT cache by depth/n_g alone (unlike the edges,
+// see edge_cache): choice() (gecode_bab.hpp) skips the variables
+// already fixed by CP propagation, so active_x is not a pure function
+// of the depth — two nodes at the same depth can have
+// different active_x. The key MUST be the exact set (see active_key
+// in query_batch), not n_g/depth.
 struct ActiveXInvariant {
     std::vector<int> active_x;
     Vec1d c_g;
@@ -124,8 +124,8 @@ ActiveXInvariant compute_active_x_invariant(
     return inv;
 }
 
-// ── Features seules (sans arêtes) — port de build_graph_cpp minus lignes
-// 154-180/184-187 de gnn_sd_edit_native.cpp ────────────────────────────────
+// ── Features only (without edges) — port of build_graph_cpp minus the
+// edge construction of gnn_sd_edit_native.cpp ───────────────────────────────
 struct BuiltFeatures {
     std::vector<float> X_flat;   // (N_z*n_g, node_dim), row-major
     std::vector<float> ctx;      // (9,)
@@ -134,20 +134,20 @@ struct BuiltFeatures {
     double c_scale;
 };
 
-// inv : quantités active_x-invariantes déjà calculées (cache hit ou miss
-// venant d'être rempli par l'appelant, cf. Impl::active_x_cache dans
-// query_batch) — build_features_cpp ne recalcule plus que ce qui dépend de
-// b_res/curr_cost (cap_frac, scen_*, c_scale, et les colonnes de X qui en
-// dépendent).
+// inv: active_x-invariant quantities already computed (cache hit, or miss
+// just filled by the caller, see Impl::active_x_cache in
+// query_batch) — build_features_cpp only recomputes what depends on
+// b_res/curr_cost (cap_frac, scen_*, c_scale, and the columns of X that
+// depend on them).
 //
-// ⚠️ Tentative de vectorisation batchée (torch::Tensor) de cap_frac/scen_*
-// essayée puis ABANDONNÉE : régression mesurée (construction
-// graphe 2.05s→2.63s, +28%) — le volume de données (B×N×m ~ quelques
-// dizaines de milliers de doubles) est trop petit pour amortir le coût de
-// dispatch par opération d'ATen (allocation de tenseur + ~6 appels séparés),
-// contrairement au forward GNN où cette même logique paie (gros calcul GPU).
-// Boucles scalaires ci-dessous : plus rapides pour ce volume, gardées telles
-// quelles.
+// ⚠️ A batched vectorization (torch::Tensor) of cap_frac/scen_* was
+// tried and then ABANDONED: measured regression (graph
+// construction 2.05 s→2.63 s, +28%) — the data volume (B×N×m ~ a few
+// tens of thousands of doubles) is too small to amortize the cost of
+// dispatch per ATen operation (tensor allocation + ~6 separate calls),
+// unlike the GNN forward where this same logic pays off (large GPU computation).
+// Scalar loops below: faster for this volume, kept as
+// they are.
 BuiltFeatures build_features_cpp(int n, int m, int N, const ActiveXInvariant& inv, const Vec2d& b,
                                   const Vec2d& b_res,
                                   double curr_cost, int depth, double epsilon)
@@ -229,10 +229,10 @@ BuiltFeatures build_features_cpp(int n, int m, int N, const ActiveXInvariant& in
     return f;
 }
 
-// ── Arêtes sd_edit (item_varies clique + scenario_varies étoile) — port de
-// gnn_sd_edit_native.cpp:154-187, ne dépend que de (n_g, N_z). Appelée UNE
-// SEULE FOIS par appel query_batch() (premier gain, même sans compter
-// l'amortissement GPU du forward). ──────────────────────────────────────────
+// ── sd_edit edges (item_varies clique + scenario_varies star) — port of
+// gnn_sd_edit_native.cpp, only depends on (n_g, N_z). Called ONLY
+// ONCE per query_batch() call (first gain, even without counting
+// the GPU amortization of the forward). ──────────────────────────────────────
 void build_edges_sd_edit_cpp(int n_g, int N_z, torch::Tensor& edge_index, torch::Tensor& edge_weight)
 {
     std::vector<int64_t> src, dst; std::vector<float> ew;
@@ -259,9 +259,9 @@ void build_edges_sd_edit_cpp(int n_g, int N_z, torch::Tensor& edge_index, torch:
     edge_weight = torch::from_blob(ew.data(), {(int64_t)ew.size()}, torch::kFloat32).clone();
 }
 
-// ── lagrangian_sld (port MOT POUR MOT de gnn_sd_edit_native.cpp) — topologie-
-// agnostique, ne lit que A_g/b_res_g/c_g/lam. Dupliquée (pas partagée) —
-// même choix de duplication que les autres variantes de ce dossier. ────────
+// ── lagrangian_sld (WORD-FOR-WORD port of gnn_sd_edit_native.cpp) — topology
+// agnostic, only reads A_g/b_res_g/c_g/lam. Duplicated (not shared) —
+// same duplication choice as the other variants in this folder. ────────────
 double lagrangian_sld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2d& b_res_g,
                            const Vec1d& c_g, int N_z, int n_g, int N, int n_fixed_z1, double epsilon,
                            bool use_surrogate_zeta)
@@ -335,32 +335,32 @@ struct GNNSdEditNativeBatched::Impl {
     double epsilon;
     Vec1d c; Vec3d A; Vec2d b;
     bool use_surrogate_zeta = false;
-    // zero_lambda (GNN_ZERO_LAMBDA=1, lu une fois au constructeur) : ABLATION -- le forward GNN est sauté et L(λ) est
-    // évalué en λ = 0 par EXACTEMENT le même lagrangian_sld_cpp (même ζ, même parallélisme OpenMP), dans le MÊME
-    // moteur batché (même DFS, même bucketing) : seule la valeur de λ diffère de la campagne gnn_batched.
+    // zero_lambda (GNN_ZERO_LAMBDA=1, read once in the constructor): ABLATION -- the GNN forward is skipped and L(λ) is
+    // evaluated at λ = 0 by EXACTLY the same lagrangian_sld_cpp (same ζ, same OpenMP parallelism), in the SAME
+    // batched engine (same DFS, same bucketing): only the value of λ differs from the gnn_batched campaign.
     bool zero_lambda = false;
     torch::Device device{torch::kCPU};
     torch::jit::script::Module module;
 
-    // Cache d'arêtes par n_g : build_edges_sd_edit_cpp ne dépend que de
-    // (n_g, N_z) en indices locaux (jamais de l'identité des items), et N_z
-    // == N est constant pour la durée de vie de l'objet (cf. build_features_cpp,
-    // N_z = N toujours) — donc sans risque de correction, contrairement au
-    // cache de features (cf. active_set_counts ci-dessous).
+    // Edge cache per n_g: build_edges_sd_edit_cpp only depends on
+    // (n_g, N_z) in local indices (never on the identity of the items), and N_z
+    // == N is constant for the lifetime of the object (see build_features_cpp,
+    // N_z = N always) — hence no correctness risk, unlike the
+    // feature cache (see active_set_counts below).
     std::unordered_map<int, std::pair<torch::Tensor, torch::Tensor>> edge_cache;
 
-    // Instrumentation (mesure combien de fois le même ensemble d'items libres
-    // (active_x) recur à travers l'arbre) — a motivé le cache ci-dessous.
-    // Gardée pour visibilité continue.
+    // Instrumentation (measures how many times the same set of free items
+    // (active_x) recurs across the tree) — motivated the cache below.
+    // Kept for continuous visibility.
     std::unordered_map<std::string, int64_t> active_set_counts;
     int64_t active_set_total_calls = 0;
 
-    // Cache RÉEL des quantités active_x-invariantes (cf. ActiveXInvariant) —
-    // clé = même active_key que active_set_counts (l'ensemble EXACT des
-    // items libres, pas n_g/depth : cf. doc sur ActiveXInvariant, choice()
-    // sautant des variables déjà fixées par propagation CP,
-    // gecode_bab.hpp:542-545 — donc active_x n'est pas fonction pure de la
-    // profondeur, contrairement aux arêtes/edge_cache ci-dessus).
+    // ACTUAL cache of the active_x-invariant quantities (see ActiveXInvariant) —
+    // key = same active_key as active_set_counts (the EXACT set of the
+    // free items, not n_g/depth: see the doc of ActiveXInvariant, choice()
+    // skipping variables already fixed by CP propagation,
+    // gecode_bab.hpp — so active_x is not a pure function of the
+    // depth, unlike the edges/edge_cache above).
     std::unordered_map<std::string, ActiveXInvariant> active_x_cache;
     int64_t active_x_cache_hits = 0, active_x_cache_misses = 0;
 };
@@ -399,14 +399,14 @@ GNNSdEditNativeBatched::GNNSdEditNativeBatched(
     impl_->module = torch::jit::load(scripted_path, impl_->device);
     impl_->module.eval();
 
-    // freeze + optimize_for_inference : internalise les attributs (poids)
-    // comme constantes et applique les fusions/simplifications standard de
-    // TorchScript (élimine le travail mort d'entraînement, fusionne
-    // certaines op-chains) — aucun export/compilation externe, donc aucun
-    // des pièges rencontrés avec AOTInductor (GRUCell/CUDA, dynamic shapes).
-    // Risque : purement une optimisation du graphe déjà chargé, mais peut
-    // légèrement réordonner des additions flottantes — à valider (nœuds/
-    // objectif) comme les autres changements de ce fichier.
+    // freeze + optimize_for_inference: internalizes the attributes (weights)
+    // as constants and applies the standard TorchScript fusions/simplifications
+    // (removes dead training work, fuses
+    // some op chains) — no external export/compilation, hence none
+    // of the pitfalls met with AOTInductor (GRUCell/CUDA, dynamic shapes).
+    // Risk: purely an optimization of the already loaded graph, but it can
+    // slightly reorder floating-point additions — to be validated (nodes/
+    // objective) like the other changes in this file.
     impl_->module = torch::jit::freeze(impl_->module);
     impl_->module = torch::jit::optimize_for_inference(impl_->module);
 }
@@ -451,15 +451,15 @@ void GNNSdEditNativeBatched::query_batch(
     std::vector<BuiltFeatures> feats;
     feats.reserve(B);
     for (int bIdx = 0; bIdx < B; ++bIdx) {
-        // b_res_list[bIdx] est déjà à jour (maintenu incrémentalement par
-        // l'appelant, cf. MKPSpaceGNNBatched::b_res / doc sur
-        // GNNBoundBackendBatch::query_batch) — ne PLUS le reconstruire ici
-        // depuis x_mask.
+        // b_res_list[bIdx] is already up to date (maintained incrementally by
+        // the caller, see MKPSpaceGNNBatched::b_res / the doc of
+        // GNNBoundBackendBatch::query_batch) — NO LONGER rebuilt here
+        // from x_mask.
         const Vec2d& b_res = b_res_list[bIdx];
 
-        // Clé = ensemble EXACT des items libres (mask==2), indépendante de
-        // leur valeur fixée — cf. doc sur Impl::active_x_cache (pourquoi PAS
-        // n_g/depth seul). Même clé pour l'instrumentation et le cache réel.
+        // Key = EXACT set of the free items (mask==2), independent of
+        // their fixed value — see the doc of Impl::active_x_cache (why NOT
+        // n_g/depth alone). Same key for the instrumentation and the actual cache.
         std::string active_key;
         active_key.reserve(static_cast<size_t>(impl_->n) * 3);
         for (int k = 0; k < impl_->n; ++k)
@@ -493,7 +493,7 @@ void GNNSdEditNativeBatched::query_batch(
     const int node_dim = feats[0].node_dim;
     const int64_t V = static_cast<int64_t>(N_z) * n_g;
 
-    if (impl_->zero_lambda) {   // ablation λ = 0 : pas de graphe ni de forward, même évaluation de L(λ)
+    if (impl_->zero_lambda) {   // λ = 0 ablation: no graph nor forward, same evaluation of L(λ)
         auto t1z = Clock::now();
         const torch::Tensor lam0 = torch::zeros({V}, torch::kFloat64);
         ub_relative_out.assign(B, 0.0);
@@ -502,16 +502,16 @@ void GNNSdEditNativeBatched::query_batch(
                                                        feats[bIdx].N, feats[bIdx].n_fixed_z1, impl_->epsilon,
                                                        impl_->use_surrogate_zeta);
         auto t3z = Clock::now();
-        timing.t_graph_build_s   = std::chrono::duration<double>(t1z - t0).count();   // construction des sous-problèmes
+        timing.t_graph_build_s   = std::chrono::duration<double>(t1z - t0).count();   // construction of the subproblems
         timing.t_forward_s       = 0.0;
         timing.t_bound_compute_s = std::chrono::duration<double>(t3z - t1z).count();
         return;
     }
 
-    // Arêtes construites UNE SEULE FOIS par n_g distinct (cachées entre appels
-    // query_batch, pas seulement à l'intérieur d'un même appel) — sans risque
-    // de correction : build_edges_sd_edit_cpp ne dépend que de (n_g, N_z) en
-    // indices locaux, jamais de l'identité des items (cf. doc sur Impl::edge_cache).
+    // Edges built ONLY ONCE per distinct n_g (cached across
+    // query_batch calls, not only within a single call) — no correctness
+    // risk: build_edges_sd_edit_cpp only depends on (n_g, N_z) in
+    // local indices, never on the identity of the items (see the doc of Impl::edge_cache).
     torch::Tensor edge_index_1, edge_weight_1;
     auto edge_it = impl_->edge_cache.find(n_g);
     if (edge_it != impl_->edge_cache.end()) {

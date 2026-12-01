@@ -1,5 +1,5 @@
 """
-Tests de la discrétisation entière et des checks bloquants 1-5.
+Tests of the integer discretization and of the blocking checks 1-5.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ def _setup(n=20, N=50, seed=0):
 
 
 # ---------------------------------------------------------------------------
-# Check 4 -- faisabilité structurelle
+# Check 4 -- structural feasibility
 # ---------------------------------------------------------------------------
 
 
@@ -47,7 +47,7 @@ def test_discretize_rejects_infeasible_QkLU():
 
 
 # ---------------------------------------------------------------------------
-# Discrétisation nominale (petite grille de départ)
+# Nominal discretization (small starting grid)
 # ---------------------------------------------------------------------------
 
 
@@ -71,7 +71,7 @@ def test_c_int_matches_floor_S_c_times_c():
 
 
 def test_B_uses_mother_sigma_bar_not_scenario_sigma_bar():
-    """B doit être calculé sur Sigma_bar de la MERE, commun à tous les scénarios."""
+    """B must be computed on Sigma_bar of the MOTHER, common to all scenarios."""
     mother, sc = _setup()
     di = discretize_instance(mother, sc, Q=100, k=10, L=5, U=20, gamma=1.2)
     expected_B = int(np.floor(di.S * 1.2 * mother.Sigma_bar)) * 100**2
@@ -107,33 +107,33 @@ def test_determinism():
 
 
 # ---------------------------------------------------------------------------
-# Check 5 -- non-débordement
+# Check 5 -- no overflow
 # ---------------------------------------------------------------------------
 
 
 def test_overflow_raises_with_S_too_large_for_Q():
     mother, sc = _setup(n=20, N=20)
-    # Sigma_int.max() ~ S * max|Sigma| ; avec S=1e12 et Q=100, on dépasse 2**30 de loin.
+    # Sigma_int.max() ~ S * max|Sigma|; with S=1e12 and Q=100, 2**30 is exceeded by far.
     with pytest.raises(ValueError):
         discretize_instance(mother, sc, Q=100, k=10, L=5, U=20, S=10**12)
 
 
 def test_no_overflow_at_recommended_grid():
-    """Grille cible (Q=100, S=1e6) : ne doit PAS déborder."""
+    """Target grid (Q=100, S=1e6): must NOT overflow."""
     mother, sc = _setup(n=20, N=50)
     di = discretize_instance(mother, sc, Q=100, k=10, L=5, U=20, S=10**6)
     assert int(np.abs(di.Sigma_int).max()) * di.Q**2 < 2**30
 
 
 # ---------------------------------------------------------------------------
-# Cohérence rang-1 (test seulement, pas un check bloquant de discretize.py)
+# Rank-1 consistency (test only, not a blocking check of discretize.py)
 # ---------------------------------------------------------------------------
 
 
 def test_rank1_consistency_within_rounding_tolerance():
     """
-    Sigma_int[j] - diag(psi_int[j]) doit être de rang 1 à la tolérance d'arrondi près :
-    deuxième valeur propre petite devant la première.
+    Sigma_int[j] - diag(psi_int[j]) must be of rank 1 up to the rounding tolerance:
+    second eigenvalue small compared with the first.
     """
     mother, sc = _setup(n=20, N=20)
     di = discretize_instance(mother, sc, Q=100, k=10, L=5, U=20)
@@ -141,9 +141,9 @@ def test_rank1_consistency_within_rounding_tolerance():
     for j in range(di.N):
         rank1_part = di.Sigma_int[j] - np.diag(di.psi_int[j])
         eigvals = np.sort(np.abs(np.linalg.eigvalsh(rank1_part.astype(np.float64))))[::-1]
-        # tolérance dérivée de l'arrondi (S) plutôt que de la théorie exacte : chaque
-        # entrée porte une erreur d'arrondi indépendante d'ordre 1, donc la 2e valeur
-        # propre reste petite devant la 1re mais pas nulle.
+        # tolerance derived from the rounding (S) rather than from the exact theory: each
+        # entry carries an independent rounding error of order 1, so the 2nd eigenvalue
+        # stays small compared with the 1st but not zero.
         assert eigvals[1] < 0.05 * eigvals[0], (
             f"scénario {j}: lambda2/lambda1={eigvals[1] / eigvals[0]:.4f} trop grand"
         )

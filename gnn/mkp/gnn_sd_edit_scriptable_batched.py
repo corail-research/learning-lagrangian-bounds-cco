@@ -1,32 +1,32 @@
 #!/usr/bin/env python3
 """
-gnn_sd_edit_scriptable_batched.py — Variante BATCHÉE de
-gnn.mkp.gnn_sld_scriptable.GNNScriptable : au lieu d'un seul graphe par appel
-forward, accepte B graphes empilés en bloc-diagonal (nœuds du B&B traités par lots).
+gnn_sd_edit_scriptable_batched.py — BATCHED variant of
+gnn.mkp.gnn_sld_scriptable.GNNScriptable: instead of a single graph per forward
+call, accepts B graphs stacked block-diagonally (B&B nodes processed in batches).
 
-Pourquoi bloc-diagonal (edge_index/edge_weight dupliqués B fois avec offset
-par graphe), pas une dimension batch native sur les arêtes : dans un batch
-construit pendant UN run de B&B, tous les graphes partagent n_g (même
-profondeur d'items, garanti par le bucketing par n_g) ET N (même instance en
-cours de résolution) — donc la topologie ET les poids d'arêtes sont
-IDENTIQUES pour tous les membres du batch. Le bloc-diagonal est l'approche la
-plus simple et la moins risquée pour un premier test : GatedGraphConvScriptable
-(gnn.mkp.gnn_sld_scriptable) est réutilisée SANS AUCUNE MODIFICATION — le
-scatter/index_add_ générique traite le batch comme un seul grand graphe à
-composantes déconnectées, ce qui est mathématiquement identique à B appels
-séparés.
+Why block-diagonal (edge_index/edge_weight duplicated B times with an offset
+per graph), not a native batch dimension on the edges: in a batch
+built during ONE B&B run, all graphs share n_g (same
+item depth, guaranteed by the bucketing by n_g) AND N (same instance
+being solved) — so the topology AND the edge weights are
+IDENTICAL for all members of the batch. Block-diagonal is the
+simplest and least risky approach for a first test: GatedGraphConvScriptable
+(gnn.mkp.gnn_sld_scriptable) is reused WITHOUT ANY CHANGE — the generic
+scatter/index_add_ treats the batch as one large graph with
+disconnected components, which is mathematically identical to B separate
+calls.
 
-Mêmes noms de paramètres que GNNScriptable/gnn.mkp.train_SLD_sd_edit.GNN
-→ load_state_dict(strict=True) fonctionne directement depuis un checkpoint de
-production existant (aucun réentraînement requis pour valider le batching).
+Same parameter names as GNNScriptable/gnn.mkp.train_SLD_sd_edit.GNN
+→ load_state_dict(strict=True) works directly from an existing production
+checkpoint (no retraining needed to validate the batching).
 
-forward(X, edge_index, edge_weight, context, n_g, B) :
-  X            : (B*V, node_dim)  — V = N_z * n_g, V identique pour tous les B
-  edge_index   : (2, B*E)         — topologie dupliquée B fois avec offset b*V
-  edge_weight  : (B*E,)           — poids dupliqués B fois (identiques par construction)
-  context      : (B, 9)           — un contexte distinct par graphe du batch
-  n_g, B       : int              — partagés par construction (bucketing par n_g)
-  retour       : lam (B*V,) brut, non mis à l'échelle par c_scale/N (comme GNNScriptable)
+forward(X, edge_index, edge_weight, context, n_g, B):
+  X            : (B*V, node_dim)  — V = N_z * n_g, V identical for all B
+  edge_index   : (2, B*E)         — topology duplicated B times with offset b*V
+  edge_weight  : (B*E,)           — weights duplicated B times (identical by construction)
+  context      : (B, 9)           — one distinct context per graph of the batch
+  n_g, B       : int              — shared by construction (bucketing by n_g)
+  returns      : raw lam (B*V,), not scaled by c_scale/N (as GNNScriptable)
 """
 from __future__ import annotations
 
@@ -45,9 +45,9 @@ from gnn.mkp.gnn_sld_scriptable import GatedGraphConvScriptable  # noqa: E402
 
 class GNNSdEditScriptableBatched(nn.Module):
     """
-    Port batché de GNNScriptable (2 couches de message passing, hidden=128
-    par défaut pour matcher le checkpoint sd_edit de production). Identique
-    architecturalement — seule la mécanique de pooling gagne une dimension B.
+    Batched port of GNNScriptable (2 message passing layers, hidden=128
+    by default to match the production sd_edit checkpoint). Architecturally
+    identical — only the pooling mechanics gain a B dimension.
     """
 
     def __init__(self, m: int, hidden: int = 128, use_max_pool: bool = True, center_lam: bool = True):
@@ -99,7 +99,7 @@ class GNNSdEditScriptableBatched(nn.Module):
         h_v_4d = h_v.view(B, n_z, n_g, dim_last)
         h_item_mean = h_v_4d.mean(1)                      # (B, n_g, 2h)
         h_scen_mean = h_v_4d.mean(2)                       # (B, n_z, 2h)
-        g_pool = h_item_mean.mean(1)                       # (B, 2h) — même moyenne globale, évite mean(dim=(1,2))
+        g_pool = h_item_mean.mean(1)                       # (B, 2h) — same global mean, avoids mean(dim=(1,2))
 
         if self.use_max_pool:
             h_item_max, _ = h_v_4d.max(1)
@@ -128,10 +128,10 @@ class GNNSdEditScriptableBatched(nn.Module):
 
 
 def make_batched_edges(edge_index: torch.Tensor, edge_weight: torch.Tensor, v_per_graph: int, B: int):
-    """Duplique une topologie (2,E)/(E,) B fois avec offset b*v_per_graph par
-    graphe — bloc-diagonal, aucune arête inter-graphe. Utilitaire pur Python
-    (pas dans le forward scripté : construit une fois par shape, réutilisable
-    tant que n_g/N/B ne changent pas)."""
+    """Duplicates a (2,E)/(E,) topology B times with offset b*v_per_graph per
+    graph — block-diagonal, no inter-graph edge. Pure Python utility
+    (not in the scripted forward: built once per shape, reusable
+    as long as n_g/N/B do not change)."""
     e = edge_index.size(1)
     offsets = (torch.arange(B, device=edge_index.device) * v_per_graph).view(B, 1, 1)
     ei_rep = edge_index.unsqueeze(0).expand(B, 2, e) + offsets           # (B,2,E)

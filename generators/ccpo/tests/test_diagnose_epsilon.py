@@ -1,6 +1,6 @@
 """
-Tests de diagnose_epsilon.py, sur de petites tailles pour rester rapides
-(la grille de référence n=15/N=50 est documentée dans README.md).
+Tests of diagnose_epsilon.py, on small sizes to stay fast
+(the reference grid n=15/N=50 is documented in README.md).
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def test_enumerate_candidates_no_duplicates():
 
 
 def test_enumerate_candidates_matches_brute_force():
-    """Recoupement avec une génération naïve (itertools.product), sur un cas minuscule."""
+    """Cross-check against a naive generation (itertools.product), on a tiny case."""
     n, Q, k, L, U = 4, 6, 2, 2, 4
     candidates = enumerate_candidates(n=n, Q=Q, k=k, L=L, U=U)
 
@@ -62,7 +62,7 @@ def test_satisfied_scenario_counts_matches_naive_loop():
     rng = np.random.default_rng(0)
     n, N, M = 5, 7, 20
     Sigma_int = rng.integers(-100, 100, size=(N, n, n))
-    Sigma_int = Sigma_int + np.transpose(Sigma_int, (0, 2, 1))  # symétrise
+    Sigma_int = Sigma_int + np.transpose(Sigma_int, (0, 2, 1))  # symmetrize
     candidates = rng.integers(0, 5, size=(M, n)).astype(np.int64)
     B = 500
 
@@ -80,16 +80,16 @@ def test_satisfied_scenario_counts_matches_naive_loop():
 
 def test_solve_for_epsilon_picks_best_feasible():
     candidates = np.array([[2, 0], [0, 2], [1, 1]])
-    counts = np.array([10, 3, 8])  # scénarios satisfaits par candidat
-    c_int = np.array([1, 10])  # le 2e actif rapporte plus
+    counts = np.array([10, 3, 8])  # scenarios satisfied per candidate
+    c_int = np.array([1, 10])  # the 2nd asset returns more
     N = 10
 
-    # eps=0.0 -> seuil=10 -> seul le candidat 0 (counts=10) est faisable
+    # eps=0.0 -> threshold=10 -> only candidate 0 (counts=10) is feasible
     p = solve_for_epsilon(0.0, candidates, counts, c_int, N)
     assert p.feasible
     np.testing.assert_array_equal(p.best_q, [2, 0])
 
-    # eps=0.3 -> seuil=ceil(0.7*10)=7 -> candidats 0 et 2 faisables, le 2e (1,1) rapporte 11
+    # eps=0.3 -> threshold=ceil(0.7*10)=7 -> candidates 0 and 2 feasible, the 2nd (1,1) returns 11
     p = solve_for_epsilon(0.3, candidates, counts, c_int, N)
     assert p.feasible
     np.testing.assert_array_equal(p.best_q, [1, 1])
@@ -106,9 +106,9 @@ def test_solve_for_epsilon_infeasible_when_no_candidate_meets_threshold():
 
 def test_run_diagnosis_smoke_and_monotonic():
     """
-    Instance petite (pas la grille de référence n=15/N=50 -- trop lente pour un test
-    unitaire) : vérifie juste que le pipeline complet s'exécute et reste monotone (le
-    garde-fou interne de run_diagnosis lèverait sinon).
+    Small instance (not the reference grid n=15/N=50 -- too slow for a unit
+    test): only checks that the full pipeline runs and stays monotone (the
+    internal safeguard of run_diagnosis would raise otherwise).
     """
     result = run_diagnosis(
         n=6, N=15, Q=8, k=3, L=2, U=4, epsilons=(0.0, 0.1, 0.2, 0.3), seed_master=1

@@ -1,9 +1,9 @@
 """
-Tests de l'écriture texte : arborescence, manifest, gzip.
+Tests of the text writing: directory tree, manifest, gzip.
 
-Couvre le déterminisme (y compris `--gzip`, dont l'en-tête contient un mtime par
-défaut), le round-trip complet et le parsing
-croisé (readers.py est écrit indépendamment de writers.py, ne réutilise que le format).
+Covers determinism (including `--gzip`, whose header contains an mtime by
+default), the full round trip and the cross
+parsing (readers.py is written independently of writers.py, it only reuses the format).
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def test_saa_threshold():
 
 
 # ---------------------------------------------------------------------------
-# Déterminisme (avec et sans --gzip)
+# Determinism (with and without --gzip)
 # ---------------------------------------------------------------------------
 
 
@@ -84,7 +84,7 @@ def test_write_episode_is_byte_identical_across_runs(tmp_path):
 
 
 def test_write_episode_gzip_is_byte_identical_across_runs(tmp_path):
-    """Test du piège identifié : sans mtime=0, deux .gz à contenu identique diffèrent."""
+    """Test of the identified pitfall: without mtime=0, two .gz files with identical content differ."""
     mother, di = _build_discretized()
 
     dir_a = tmp_path / "run_a"
@@ -177,4 +177,4 @@ def test_manifest_has_one_line_per_episode(tmp_path):
     for ep_id, line in enumerate(manifest_lines):
         fields = line.split()
         assert int(fields[0]) == ep_id
-        assert int(fields[-1]) == 100 + ep_id  # seed_master en dernière colonne
+        assert int(fields[-1]) == 100 + ep_id  # seed_master in the last column

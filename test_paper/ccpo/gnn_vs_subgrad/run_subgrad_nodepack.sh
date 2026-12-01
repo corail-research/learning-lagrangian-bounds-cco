@@ -1,10 +1,10 @@
 #!/bin/bash
-# test_paper/ccpo/gnn_vs_subgrad/run_subgrad_nodepack.sh — phase 2 de t* (CPU seul), après run_gnn.sh : pour chaque instance,
-# relit λ_GNN, ré-évalue L(λ_GNN) sur ce nœud (coût d'évaluation d'un appel GNN mesuré sur le même CPU que le sous-gradient),
-# puis sous-gradient à froid (λ = 0, pas 1/√(t+1), meilleur itéré), arrêté dès que sa borne atteint L(λ_GNN) : t* et son
-# temps sont mesurés ; censure à T_MAX itérations ou TIME_LIM s. Nœuds CPU entiers : PER_NODE instances à la fois, chacune
-# sur CORES cœurs physiques distincts (taskset). Instances déjà faites sautées.
-# Soumettre depuis la racine du dépôt, sur un nœud de connexion CPU, 120 instances / 8 par nœud :
+# test_paper/ccpo/gnn_vs_subgrad/run_subgrad_nodepack.sh — phase 2 of t* (CPU only), after run_gnn.sh: for each instance,
+# rereads λ_GNN, re-evaluates L(λ_GNN) on this node (evaluation cost of one GNN call measured on the same CPU as the subgradient),
+# then cold-start subgradient (λ = 0, step 1/√(t+1), best iterate), stopped as soon as its bound reaches L(λ_GNN): t* and its
+# time are measured; censoring at T_MAX iterations or TIME_LIM s. Whole CPU nodes: PER_NODE instances at a time, each
+# on CORES distinct physical cores (taskset). Instances already done are skipped.
+# Submit from the repository root, on a CPU login node, 120 instances / 8 per node:
 #   sbatch --array=1-15 -o "$SCRATCH/slurm_tstar_sub_%A_%a.out" test_paper/ccpo/gnn_vs_subgrad/run_subgrad_nodepack.sh
 #SBATCH --account=def-qcappart
 #SBATCH --job-name=ccpo_tstar_sub
@@ -16,7 +16,7 @@ set -uo pipefail
 REPO="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 cd "$REPO"
 source env/modules_trillium.sh
-# Build CUDA (repéré au stub NVSHMEM) : bibliothèques CUDA nécessaires même sans GPU
+# CUDA build (detected through the NVSHMEM stub): CUDA libraries needed even without a GPU
 [[ -e build/solver_bab/libnvshmem_host.so.3 ]] && source env/setup_gpu_env.sh
 source test_paper/ccpo/gnn_vs_subgrad/config.env
 PER_NODE=${PER_NODE:-8}; CORES=${CORES:-24}
@@ -27,7 +27,7 @@ first=$(( (SLURM_ARRAY_TASK_ID - 1) * PER_NODE + 1 )); last=$(( SLURM_ARRAY_TASK
 mapfile -t PHYS < <(lscpu -p=CPU,CORE,SOCKET | grep -v '^#' | awk -F, '!seen[$3","$2]++ {print $1}')
 echo "# phase subgrad — nœud $(hostname) — tâche ${SLURM_ARRAY_TASK_ID} : lignes $first-$last — binaire $(md5sum $BIN | cut -d' ' -f1)"
 
-run_one() {  # ligne de la liste, cœurs alloués
+run_one() {  # line of the list, allocated cores
   local line=$1 cpus=$2 n N idx seed cert
   read -r n N idx seed cert <<< "$(sed -n "${line}p" "$LISTFILE")"
   local NAME=n${n}_N${N}_i${idx}

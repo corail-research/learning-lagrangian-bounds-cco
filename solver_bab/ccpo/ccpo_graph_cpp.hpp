@@ -1,29 +1,29 @@
 #pragma once
 /*
- * ccpo_graph_cpp.hpp — Port C++ EXACT de gnn/ccpo/ccpo_graph.py (construction
- * du graphe d'entree du GNN CCPO), pour etre appele a CHAQUE noeud du futur
- * driver B&B+GNN batche SANS repasser par Python (miroir du pattern MKP :
+ * ccpo_graph_cpp.hpp — EXACT C++ port of gnn/ccpo/ccpo_graph.py (construction
+ * of the input graph of the CCPO GNN), to be called at EACH node of the
+ * batched B&B+GNN driver WITHOUT going through Python (mirror of the MKP pattern:
  * gnn_sd_edit_native_batched.cpp::compute_active_x_invariant/build_features_cpp
  * /build_edges_sd_edit_cpp).
  *
- * DOIT rester synchronise ligne a ligne avec ccpo_graph.py -- toute
- * divergence casserait silencieusement la validite du graphe presente au
- * GNN (le GNN continuerait a produire UN lambda, potentiellement de
- * mauvaise qualite, mais JAMAIS invalide au sens de la borne -- cf. dualite
- * faible -- donc ce genre de bug ne se verrait PAS a l'exactitude de la
- * borne, seulement a sa qualite -- raison de plus pour valider
- * numeriquement contre ccpo_graph.py AVANT integration au B&B, cf.
- * validate_ccpo_graph_cpp.py).
+ * MUST stay in sync line by line with ccpo_graph.py -- any
+ * divergence would silently break the validity of the graph presented to the
+ * GNN (the GNN would still produce A lambda, potentially of
+ * poor quality, but NEVER invalid as far as the bound is concerned -- see weak
+ * duality -- so this kind of bug would NOT show in the exactness of the
+ * bound, only in its quality -- one more reason to validate
+ * numerically against ccpo_graph.py, see
+ * gnn/ccpo/test_correspondence.py).
  *
- * Convention de layout (DOIT matcher ccpo_gnn_scriptable_batched.py) : pour
- * un graphe, noeud d'indice s*n_free + i correspond au (s-ieme scenario
- * ELIGIBLE, actif libre i) -- scenario-majeur, actif-mineur.
+ * Layout convention (MUST match ccpo_gnn_scriptable_batched.py): for
+ * one graph, the node of index s*n_free + i corresponds to (s-th
+ * ELIGIBLE scenario, free asset i) -- scenario-major, asset-minor.
  *
- * Pas de cache ici (contrairement a MKP) : build_node_features_cpp depend de
- * cost_free/Sigma_free/B_res/R_ext, qui changent a CHAQUE noeud (pas
- * invariant par n_free seul, contrairement a la topologie build_edges_cpp,
- * qui elle ne depend que de (n_free, n_elig) et EST mise en cache par
- * l'appelant (cf. futur driver, pattern Impl::edge_cache de MKP).
+ * No cache here (unlike MKP): build_node_features_cpp depends on
+ * cost_free/Sigma_free/B_res/R_ext, which change at EACH node (not
+ * invariant in n_free alone, unlike the topology build_edges_cpp,
+ * which only depends on (n_free, n_elig) and IS cached by
+ * the caller (see the driver, pattern Impl::edge_cache of MKP).
  */
 
 #include <algorithm>
@@ -40,15 +40,15 @@ constexpr int CONTEXT_DIM = 11;
 constexpr int NODE_DIM_V2 = 26;  // cf. ccpo_graph.py::build_node_features_v2
 constexpr int NODE_DIM_V3 = 28;  // cf. ccpo_graph.py::build_node_features_v3 (normalisations CCMKP)
 
-// Modes de ponderation des aretes -- DOIVENT matcher ccpo_graph.py::EDGE_MODES et
-// l'attribut edge_mode du module scripte. EDGE_SIGMA (ablation D) n'est PAS porte en C++.
+// Edge weighting modes -- MUST match ccpo_graph.py::EDGE_MODES and
+// the edge_mode attribute of the scripted module. EDGE_SIGMA (ablation D) is NOT ported to C++.
 enum EdgeMode : int { EDGE_NONE = 0, EDGE_SIGMA = 1, EDGE_MKP = 2 };
 
 inline int node_dim_for(int feat_version) {
     return feat_version == 3 ? NODE_DIM_V3 : feat_version == 2 ? NODE_DIM_V2 : NODE_DIM;
 }
 
-// ── dantzig_like_rank — rang decroissant du ratio cost/risk, normalise [0,1] ──
+// ── dantzig_like_rank — decreasing rank of the cost/risk ratio, normalized to [0,1] ──
 inline std::vector<double> dantzig_like_rank(
     const std::vector<double>& cost_free, const std::vector<double>& risk_proxy)
 {
@@ -68,14 +68,14 @@ inline std::vector<double> dantzig_like_rank(
 }
 
 /*
- * build_node_features_cpp — remplit `feats` (n_elig*n_free, NODE_DIM),
- * row-major (deja alloue par l'appelant, taille = n_elig*n_free*NODE_DIM).
+ * build_node_features_cpp — fills `feats` (n_elig*n_free, NODE_DIM),
+ * row-major (already allocated by the caller, size = n_elig*n_free*NODE_DIM).
  *
- * Sigma_free : (N, n_free, n_free) dense, applati row-major --
+ * Sigma_free: (N, n_free, n_free) dense, flattened row-major --
  * Sigma_free[j][a][b] == Sigma_free_flat[(j*n_free + a)*n_free + b].
- * cost_free : (n_free,). B_res, R_ext(N,n_free) : idem. infeasible : (N,) 0/1.
- * eligible_out : (n_elig,) -- indices j (0..N-1) des scenarios eligibles,
- * DANS L'ORDRE ou ils ont ete places dans `feats` (meme convention que
+ * cost_free: (n_free,). B_res, R_ext(N,n_free): same. infeasible: (N,) 0/1.
+ * eligible_out: (n_elig,) -- indices j (0..N-1) of the eligible scenarios,
+ * IN THE ORDER in which they were placed in `feats` (same convention as
  * ccpo_graph.build_graph::eligible/scenario_id/asset_id).
  */
 inline void build_node_features_cpp(
@@ -99,9 +99,9 @@ inline void build_node_features_cpp(
         return Sigma_free_flat[(static_cast<size_t>(j) * n_free + a) * n_free + b];
     };
 
-    // diag[j][i], ligne/corr -- calcules sur TOUS les N scenarios (cf. ccpo_graph.py :
-    // inst.Sigma_free a toujours la forme (N,n_free,n_free), diag=np.diagonal(...)
-    // porte sur les N lignes, meme pour les scenarios presolve-infaisibles).
+    // diag[j][i], row/corr -- computed over ALL N scenarios (see ccpo_graph.py:
+    // inst.Sigma_free always has shape (N,n_free,n_free), diag=np.diagonal(...)
+    // covers the N rows, even for the presolve-infeasible scenarios).
     std::vector<std::vector<double>> diag(N, std::vector<double>(n_free));
     std::vector<std::vector<double>> corr_mean(N, std::vector<double>(n_free));
     std::vector<std::vector<double>> corr_std(N, std::vector<double>(n_free));
@@ -163,8 +163,8 @@ inline void build_node_features_cpp(
 }
 
 /*
- * Rang decroissant normalise dans [0,1], egalites departagees par indice croissant
- * (std::stable_sort == np.argsort(-x, kind="stable")) -- utilise par les features v2.
+ * Decreasing rank normalized to [0,1], ties broken by increasing index
+ * (std::stable_sort == np.argsort(-x, kind="stable")) -- used by the v2 features.
  */
 inline void rank_desc_stable(const std::vector<double>& x, std::vector<double>& rank) {
     const int n = static_cast<int>(x.size());
@@ -176,7 +176,7 @@ inline void rank_desc_stable(const std::vector<double>& x, std::vector<double>& 
     for (int k = 0; k < n; ++k) rank[order[k]] = static_cast<double>(k) / denom;
 }
 
-// Moyenne et ecart-type population (ddof=0), DEUX PASSES -- meme formule que _pop_std (Python).
+// Population mean and standard deviation (ddof=0), TWO PASSES -- same formula as _pop_std (Python).
 inline void mean_pop_std(const std::vector<double>& v, double& mean, double& sd) {
     const size_t n = v.size();
     if (n == 0) { mean = 0.0; sd = 0.0; return; }
@@ -189,10 +189,10 @@ inline void mean_pop_std(const std::vector<double>& v, double& mean, double& sd)
 }
 
 /*
- * build_node_features_v2_cpp — port EXACT de ccpo_graph.py::build_node_features_v2
- * (NODE_DIM_V2 = 26 colonnes, cf. la docstring Python pour la liste). Memes
- * arguments et meme layout que build_node_features_cpp ; feats_out est
- * (n_elig*n_free, NODE_DIM_V2). Statistiques sur les scenarios ELIGIBLES seulement.
+ * build_node_features_v2_cpp — EXACT port of ccpo_graph.py::build_node_features_v2
+ * (NODE_DIM_V2 = 26 columns, see the Python docstring for the list). Same
+ * arguments and same layout as build_node_features_cpp; feats_out is
+ * (n_elig*n_free, NODE_DIM_V2). Statistics over the ELIGIBLE scenarios only.
  */
 inline void build_node_features_v2_cpp(
     int n_free, int N,
@@ -215,7 +215,7 @@ inline void build_node_features_v2_cpp(
         return Sigma_free_flat[(static_cast<size_t>(j) * n + a) * n + b];
     };
 
-    // Grandeurs par (s, i), s = indice dans eligible.
+    // Quantities per (s, i), s = index in eligible.
     std::vector<double> d(static_cast<size_t>(E) * n), cm(d.size()), cs(d.size()), r(d.size()), rx(d.size());
     std::vector<double> off_mean(E, 0.0), off_std(E, 0.0), Bv(E);
     const double denom = static_cast<double>(std::max(1, n - 1));
@@ -241,12 +241,12 @@ inline void build_node_features_v2_cpp(
         if (n > 1) {
             for (int a = 0; a < n; ++a)
                 for (int b = 0; b < n; ++b)
-                    if (a != b) offv.push_back(Sigma(j, a, b));  // ordre ligne-majeur, comme S[:, off]
+                    if (a != b) offv.push_back(Sigma(j, a, b));  // row-major order, as S[:, off]
             mean_pop_std(offv, off_mean[s], off_std[s]);
         }
     }
 
-    // Statistiques par actif sur les scenarios eligibles : (moyenne, ecart-type) de d, cm, cs, r, rx.
+    // Per-asset statistics over the eligible scenarios: (mean, standard deviation) of d, cm, cs, r, rx.
     const std::vector<double>* srcs[5] = {&d, &cm, &cs, &r, &rx};
     std::vector<double> pa_mean(5 * static_cast<size_t>(n)), pa_std(5 * static_cast<size_t>(n));
     std::vector<double> col(E);
@@ -263,7 +263,7 @@ inline void build_node_features_v2_cpp(
     const double bt_den = std::max(sig * Q_res * Q_res, 1e-9);
     std::vector<double> rowv(n), rank_s;
     for (int s = 0; s < E; ++s) {
-        // Statistiques par scenario sur les actifs.
+        // Per-scenario statistics over the assets.
         double r_min = std::numeric_limits<double>::infinity(), r_mean, r_std, d_mean, d_std;
         int n_sat = 0;
         for (int i = 0; i < n; ++i) {
@@ -312,10 +312,10 @@ inline void build_node_features_v2_cpp(
 }
 
 /*
- * build_node_features_v3_cpp — port EXACT de ccpo_graph.py::build_node_features_v3
- * (NODE_DIM_V3 = 28, cf. la docstring Python). Comme v2 mais unite de risque =
- * budget D'ORIGINE B_orig (a = U^2 d / B_orig, analogue de A/b de CCMKP), plus
- * f_eff = log1p((c/c_scale)/a) (col 26) et cap_sat = 1[B_res/B_orig < 0.1] (col 27).
+ * build_node_features_v3_cpp — EXACT port of ccpo_graph.py::build_node_features_v3
+ * (NODE_DIM_V3 = 28, see the Python docstring). As v2 but the risk unit =
+ * ORIGINAL budget B_orig (a = U^2 d / B_orig, analogue of A/b in CCMKP), plus
+ * f_eff = log1p((c/c_scale)/a) (col 26) and cap_sat = 1[B_res/B_orig < 0.1] (col 27).
  */
 inline void build_node_features_v3_cpp(
     int n_free, int N,
@@ -372,7 +372,7 @@ inline void build_node_features_v3_cpp(
         }
     }
 
-    // Statistiques par actif sur les scenarios eligibles : (moyenne, ecart-type) de a, acm, acs, r, rx.
+    // Per-asset statistics over the eligible scenarios: (mean, standard deviation) of a, acm, acs, r, rx.
     const std::vector<double>* srcs[5] = {&a, &acm, &acs, &r, &rx};
     std::vector<double> pa_mean(5 * static_cast<size_t>(n)), pa_std(5 * static_cast<size_t>(n));
     std::vector<double> col(E), d_mean(n);
@@ -444,9 +444,9 @@ inline void build_node_features_v3_cpp(
 }
 
 /*
- * build_node_features_any_cpp — aiguillage par version (1 = build_node_features_cpp,
- * 2 = build_node_features_v2_cpp, 3 = build_node_features_v3_cpp, qui exige B_orig > 0).
- * feats_out : (n_elig*n_free, node_dim_for(feat_version)).
+ * build_node_features_any_cpp — dispatch by version (1 = build_node_features_cpp,
+ * 2 = build_node_features_v2_cpp, 3 = build_node_features_v3_cpp, which requires B_orig > 0).
+ * feats_out: (n_elig*n_free, node_dim_for(feat_version)).
  */
 inline void build_node_features_any_cpp(
     int feat_version, int n_free, int N,
@@ -476,7 +476,7 @@ inline void build_context_features_cpp(
     double c_scale, double sigma_scale, double epsilon,
     float* ctx_out,  // (CONTEXT_DIM,)
     int feat_version = 1,  // v2 : ctx[5] = n_elig/N (v1 : 0, reserve)
-    double B_orig = 0.0)   // v3 seulement : ctx[2] = min_E B_res/B_orig, ctx[7-8] sur n_elig
+    double B_orig = 0.0)   // v3 only: ctx[2] = min_E B_res/B_orig, ctx[7-8] on n_elig
 {
     int n_eligible = 0;
     double tightest = std::numeric_limits<double>::infinity();
@@ -506,9 +506,9 @@ inline void build_context_features_cpp(
 }
 
 /*
- * count_edges_cpp — nombre d'aretes que produira build_edges_cpp, pour que
- * l'appelant puisse allouer edge_index_out AVANT d'appeler build_edges_cpp
- * (meme pattern que n_elig pour build_node_features_cpp).
+ * count_edges_cpp — number of edges that build_edges_cpp will produce, so that
+ * the caller can allocate edge_index_out BEFORE calling build_edges_cpp
+ * (same pattern as n_elig for build_node_features_cpp).
  */
 inline int64_t count_edges_cpp(int n_free, int n_elig) {
     if (n_elig == 0) return 0;
@@ -519,10 +519,10 @@ inline int64_t count_edges_cpp(int n_free, int n_elig) {
 }
 
 /*
- * build_edges_cpp — remplit edge_index_out (2, n_edges) -- layout "deux
- * lignes contigues" (src[0..E-1] puis dst[0..E-1]), comme un tenseur (2,E)
- * row-major -- pret a etre utilise tel quel par ccpo_gnn_scriptable_batched.
- * n_edges DOIT valoir count_edges_cpp(n_free, n_elig) (alloue par l'appelant).
+ * build_edges_cpp — fills edge_index_out (2, n_edges) -- "two contiguous
+ * rows" layout (src[0..E-1] then dst[0..E-1]), as a row-major (2,E) tensor
+ * -- ready to be used as is by ccpo_gnn_scriptable_batched.
+ * n_edges MUST equal count_edges_cpp(n_free, n_elig) (allocated by the caller).
  */
 inline void build_edges_cpp(int n_free, int n_elig, int64_t* edge_index_out) {
     if (n_elig == 0) return;
@@ -544,8 +544,8 @@ inline void build_edges_cpp(int n_free, int n_elig, int64_t* edge_index_out) {
         }
     }
 
-    // Etoile scenario-scenario, a actif fixe : scenario 0 (du sous-ensemble
-    // eligible) relie a tous les autres, pour chaque actif i.
+    // Scenario-scenario star, for a fixed asset: scenario 0 (of the eligible
+    // subset) linked to all the others, for each asset i.
     if (n_elig > 1) {
         for (int i = 0; i < n_free; ++i) {
             const int64_t anchor = i;  // 0*n_free + i
@@ -562,9 +562,9 @@ inline void build_edges_cpp(int n_free, int n_elig, int64_t* edge_index_out) {
 }
 
 /*
- * build_edge_weights_mkp_cpp — poids facon CCMKP, MEME ordre que build_edges_cpp :
- * clique intra-scenario 1/n_free, etoile inter-scenarios 1 (cf.
- * ccpo_graph.py::build_edge_weights_mkp). w_out : count_edges_cpp(n_free, n_elig).
+ * build_edge_weights_mkp_cpp — CCMKP-style weights, SAME order as build_edges_cpp:
+ * intra-scenario clique 1/n_free, inter-scenario star 1 (see
+ * ccpo_graph.py::build_edge_weights_mkp). w_out: count_edges_cpp(n_free, n_elig).
  */
 inline void build_edge_weights_mkp_cpp(int n_free, int n_elig, float* w_out) {
     if (n_elig == 0) return;

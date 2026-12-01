@@ -1,8 +1,8 @@
-"""gen_test_episode.py — épisode de TEST pour la comparaison B&B (REF / GNN / SLD), mêmes paramètres que
-les données d'entraînement (Q=round(2.5n), k=max(3,n//2), L=2, U=8, gamma=1.25, eps=0.1,
-cf. collect/ccpo/collect_ccpo_samples.py) mais seeds DISJOINTS de ceux de la collecte (>= 7e9).
-Usage : python3 generators/ccpo/gen_test_episode.py n N i out_dir   (i = indice d'instance)
-Écrit out_dir/ep_000000 ; code retour 0 si écrit, 3 si l'instance est non discrétisable (à ignorer)."""
+"""gen_test_episode.py — TEST episode for the B&B comparison (REF / GNN / SLD), same parameters as
+the training data (Q=round(2.5n), k=max(3,n//2), L=2, U=8, gamma=1.25, eps=0.1,
+see collect/ccpo/collect_ccpo_samples.py) but seeds DISJOINT from those of the collection (>= 7e9).
+Usage: python3 generators/ccpo/gen_test_episode.py n N i out_dir   (i = instance index)
+Writes out_dir/ep_000000; return code 0 if written, 3 if the instance cannot be discretized (to be skipped)."""
 import sys
 from pathlib import Path
 
