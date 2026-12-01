@@ -99,3 +99,7 @@ or `--gpus-per-node=1` instead.
 
 Each campaign directory under `test_paper/` has its own README describing the instance grid,
 the SLURM scripts, the exact settings and how results are aggregated into the paper tables.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Gecode, OR-Tools, SCIP and LibTorch keep their own licenses.
