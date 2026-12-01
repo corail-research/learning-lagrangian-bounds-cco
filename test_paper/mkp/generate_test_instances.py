@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Génère les 120 instances CC-MKP de test de l'article (communes aux campagnes SLD, DLD,
-λ = 0, sensibilité et GNN vs sous-gradient).
+Génère les 120 instances CC-MKP de test de l'article (communes aux campagnes REF, LD,
+LD0 et GNN vs sous-gradient).
 
 Grille : n ∈ {15, 20, 25, 30} × N ∈ {100, 500, 1000}, m = 5, graines 43..52
 (10 instances par cellule). Même générateur que la collecte d'entraînement

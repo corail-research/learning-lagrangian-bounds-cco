@@ -1,7 +1,7 @@
-% fig_time_vs_tstar.tex — MKP : itérations de sous-gradient t* pour battre la borne GNN root-only (haut) et
-% temps de ces t* itérations vs temps d'un appel de borne GNN (bas), médianes sur 10 instances par (n, N).
-% Données : latex_data/time_vs_tstar_{sld,dld}.csv (extract_time_vs_tstar.py). Marqueur creux = médiane minorante (censure à droite :
-% plus de la moitié des instances n'atteignent pas la borne GNN en T_root=300 itérations).
+% fig_time_vs_tstar.tex — MKP, borne SLD : itérations de sous-gradient t* pour battre la borne GNN root-only (gauche) et
+% temps de ces t* itérations vs temps d'un appel de borne GNN (droite), médianes sur 10 instances par (n, N).
+% Données : latex_data/time_vs_tstar_sld.csv (extract_time_vs_tstar.py). Marqueur creux = médiane minorante (censure à droite :
+% plus de la moitié des instances n'atteignent pas la borne GNN en T_root=300 itérations ; aucun cas dans les données actuelles).
 % Compilation autonome : pdflatex fig_time_vs_tstar.tex (depuis ce dossier). Pour le papier : copier le contenu de tikzpicture.
 \documentclass[tikz,border=4pt]{standalone}
 \usepackage{pgfplots}
@@ -29,42 +29,29 @@
   \fi}
 \begin{document}
 \begin{tikzpicture}
-\begin{groupplot}[group style={group size=2 by 2, horizontal sep=1.6cm, vertical sep=1.5cm},
-                  width=7.2cm, height=5.2cm]
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.6cm},
+                  width=7.2cm, height=5.2cm, xlabel={$n$}]
 % ---- t* ----
-\nextgroupplot[title={SLD}, ylabel={itérations $t^\star$}, ymin=0, ymax=320]
+\nextgroupplot[ylabel={itérations $t^\star$}, ymin=0, ymax=70,
+               legend to name=legN, legend columns=3, legend style={draw=none, font=\small, column sep=8pt}]
   \plotN{latex_data/time_vs_tstar_sld.csv}{t_star_median}{100}{cN100}{sg}{t_star_lb}
   \plotN{latex_data/time_vs_tstar_sld.csv}{t_star_median}{500}{cN500}{sg}{t_star_lb}
   \plotN{latex_data/time_vs_tstar_sld.csv}{t_star_median}{1000}{cN1000}{sg}{t_star_lb}
-\nextgroupplot[title={DLD}, ymin=0, ymax=320,
-               legend to name=legN, legend columns=3, legend style={draw=none, font=\small, column sep=8pt}]
-  \plotN{latex_data/time_vs_tstar_dld.csv}{t_star_median}{100}{cN100}{sg}{t_star_lb}
-  \plotN{latex_data/time_vs_tstar_dld.csv}{t_star_median}{500}{cN500}{sg}{t_star_lb}
-  \plotN{latex_data/time_vs_tstar_dld.csv}{t_star_median}{1000}{cN1000}{sg}{t_star_lb}
   \legend{$N=100$, $N=500$, $N=1000$}
 % ---- temps ----
-\nextgroupplot[ymode=log, xlabel={$n$}, ylabel={temps (s)}, ymin=1e-3, ymax=60]
+\nextgroupplot[ymode=log, ylabel={temps (s)}, ymin=1e-3, ymax=60,
+               legend to name=legM, legend columns=2, legend style={draw=none, font=\small, column sep=8pt}]
+  \addlegendimage{sg, color=black, mark options={fill=black}}
+  \addlegendimage{gnn, color=black, mark options={fill=black}}
   \plotN{latex_data/time_vs_tstar_sld.csv}{subgrad_time_median_s}{100}{cN100}{sg}{subgrad_time_lb}
   \plotN{latex_data/time_vs_tstar_sld.csv}{subgrad_time_median_s}{500}{cN500}{sg}{subgrad_time_lb}
   \plotN{latex_data/time_vs_tstar_sld.csv}{subgrad_time_median_s}{1000}{cN1000}{sg}{subgrad_time_lb}
   \plotN{latex_data/time_vs_tstar_sld.csv}{gnn_time_median_s}{100}{cN100}{gnn}{}
   \plotN{latex_data/time_vs_tstar_sld.csv}{gnn_time_median_s}{500}{cN500}{gnn}{}
   \plotN{latex_data/time_vs_tstar_sld.csv}{gnn_time_median_s}{1000}{cN1000}{gnn}{}
-\nextgroupplot[ymode=log, xlabel={$n$}, ymin=1e-3, ymax=60,
-               legend to name=legM, legend columns=2, legend style={draw=none, font=\small, column sep=8pt}]
-  \addlegendimage{sg, color=black, mark options={fill=black}}
-  \addlegendimage{gnn, color=black, mark options={fill=black}}
-  \plotN{latex_data/time_vs_tstar_dld.csv}{subgrad_time_median_s}{100}{cN100}{sg}{subgrad_time_lb}
-  \plotN{latex_data/time_vs_tstar_dld.csv}{subgrad_time_median_s}{500}{cN500}{sg}{subgrad_time_lb}
-  \plotN{latex_data/time_vs_tstar_dld.csv}{subgrad_time_median_s}{1000}{cN1000}{sg}{subgrad_time_lb}
-  \plotN{latex_data/time_vs_tstar_dld.csv}{gnn_time_median_s}{100}{cN100}{gnn}{}
-  \plotN{latex_data/time_vs_tstar_dld.csv}{gnn_time_median_s}{500}{cN500}{gnn}{}
-  \plotN{latex_data/time_vs_tstar_dld.csv}{gnn_time_median_s}{1000}{cN1000}{gnn}{}
   \legend{sous-gradient ($t^\star$ itérations), borne GNN (1 appel)}
 \end{groupplot}
-\node[anchor=south] at ($(group c1r1.north)!0.5!(group c2r1.north) + (0,0.75cm)$) {\pgfplotslegendfromname{legN}};
-\node[anchor=north] (lm) at ($(group c1r2.south)!0.5!(group c2r2.south) + (0,-0.95cm)$) {\pgfplotslegendfromname{legM}};
-\node[anchor=north, font=\small] (lc) at ($(lm.south) + (0.25cm,-0.05cm)$) {médiane minorante (censure, $T_{\mathrm{root}}=300$)};
-\node[circle, draw, inner sep=1.8pt, line width=0.9pt, anchor=east] at ($(lc.west) + (-0.1cm,0)$) {};
+\node[anchor=south] at ($(group c1r1.north)!0.5!(group c2r1.north) + (0,0.3cm)$) {\pgfplotslegendfromname{legN}};
+\node[anchor=north] at ($(group c1r1.south)!0.5!(group c2r1.south) + (0,-1.0cm)$) {\pgfplotslegendfromname{legM}};
 \end{tikzpicture}
 \end{document}

@@ -1,15 +1,14 @@
 #!/bin/bash
 # test_paper/mkp/gnn_vs_subgrad/run_gnn_vs_subgrad_n15.sh — GNN vs sous-gradient à la racine, n = 15.
-# Pour chaque instance (N ∈ {100, 500, 1000}, graines 43..52, SLD et DLD) :
-#   (a) borne GNN en un seul forward à la racine (mode gnn_root / gnn_root_dld) ;
-#   (b) sous-gradient à froid (mode sld / dld) avec ROOT_SUBGRAD_TRACE=1 et T_root = 3000,
+# Pour chaque instance (N ∈ {100, 500, 1000}, graines 43..52, borne SLD) :
+#   (a) borne GNN en un seul forward à la racine (mode gnn_root) ;
+#   (b) sous-gradient à froid (mode sld) avec ROOT_SUBGRAD_TRACE=1 et T_root = 3000,
 #       jusqu'à convergence : trace best_upper(t) sur stderr.
 # t* = min{t : best_upper(t) ≤ borne GNN} est calculé ensuite par parse_gnn_vs_subgrad.py.
 #
-# 60 tâches : 1-30 = SLD, 31-60 = DLD ; dans chaque bloc, idx = tâche-1 (mod 30),
-# N = [100, 500, 1000][idx / 10], graine = 43 + idx % 10.
+# 30 tâches : idx = tâche - 1, N = [100, 500, 1000][idx / 10], graine = 43 + idx % 10.
 # Soumettre depuis la racine du dépôt :
-#   sbatch --array=1-60 test_paper/mkp/gnn_vs_subgrad/run_gnn_vs_subgrad_n15.sh
+#   sbatch --array=1-30 test_paper/mkp/gnn_vs_subgrad/run_gnn_vs_subgrad_n15.sh
 
 #SBATCH --account=def-qcappart
 #SBATCH --job-name=gnn_vs_subgrad_n15
@@ -35,20 +34,14 @@ N_VALUES=(100 500 1000)
 T_ROOT=3000
 TIME_LIMIT_S=60   # limite interne du solveur ; la convergence à n = 15 prend < 1700 itérations
 
-TASK=$((SLURM_ARRAY_TASK_ID - 1))
-if [[ $TASK -lt 30 ]]; then FORMULATION="sld"; IDX=$TASK; else FORMULATION="dld"; IDX=$((TASK - 30)); fi
+IDX=$((SLURM_ARRAY_TASK_ID - 1))
+FORMULATION="sld"
 N_SCEN=${N_VALUES[$((IDX / 10))]}
 SEED=$((43 + IDX % 10))
 
-if [[ "$FORMULATION" == "sld" ]]; then
-    GNN_MODE="gnn_root"
-    CKPT="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"
-    GNN_EXTRA_ARGS=(cuda python3 native sd_edit)
-else
-    GNN_MODE="gnn_root_dld"
-    CKPT="models/mkp/dld/ckpt_dld_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_dld_n10_20_500ep_ep0500.pt"
-    GNN_EXTRA_ARGS=(cuda python3 native)
-fi
+GNN_MODE="gnn_root"
+CKPT="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"
+GNN_EXTRA_ARGS=(cuda python3 native sd_edit)
 
 DATASET="$INSTANCES_DIR/instance_n15_m5_N${N_SCEN}_seed${SEED}.txt"
 [[ -f "$DATASET" ]] || { echo "[ERREUR] instance introuvable : $DATASET" >&2; exit 1; }

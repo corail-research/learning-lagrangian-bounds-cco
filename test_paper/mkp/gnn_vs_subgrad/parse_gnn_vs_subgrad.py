@@ -2,8 +2,7 @@
 """
 parse_gnn_vs_subgrad.py — Post-traitement de run_gnn_vs_subgrad_n15.sh.
 
-Pour chaque instance (n=15, N in {100,500,1000}, seed in 43..52, formulation
-in {sld, dld}) :
+Pour chaque instance (n=15, N in {100,500,1000}, seed in 43..52, borne SLD) :
   - lit la borne GNN root-only (logs/gnn_root_<tag>.log, ligne "Borne UB à la
     racine").
   - lit la trace de convergence du sous-gradient (logs/subgrad_<tag>.stderr.log,
@@ -49,8 +48,8 @@ from pathlib import Path
 
 N_VALUES = [100, 500, 1000]
 SEEDS = list(range(43, 53))
-FORMULATIONS = ["sld", "dld"]
-OLD_NAMES = {"sld": "v1ld", "dld": "v1cld"}
+FORMULATIONS = ["sld"]
+OLD_NAMES = {"sld": "v1ld"}
 
 ROOT_BOUND_RE = re.compile(r"Borne UB à la racine\s*:\s*([\-0-9.]+)")
 OPTIMAL_RE = re.compile(r"Valeur optimale\s*:\s*([\-0-9.]+)")
@@ -151,7 +150,7 @@ def main():
         for N in N_VALUES:
             for seed in SEEDS:
                 tag = f"n{n_items}_N{N}_seed{seed}_{formulation}"
-                # Logs de la campagne de l'article : anciens noms de formulation (v1ld = sld, v1cld = dld)
+                # Logs de la campagne de l'article : ancien nom de formulation (v1ld = sld)
                 tag_old = f"n{n_items}_N{N}_seed{seed}_{OLD_NAMES[formulation]}"
                 if not (logs_dir / f"gnn_root_{tag}.log").exists():
                     tag = tag_old

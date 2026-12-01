@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-extract_time_vs_tstar.py — MKP : pour chaque (formulation, n, N), nombre d'itérations de sous-gradient t* nécessaire
+extract_time_vs_tstar.py — MKP, borne SLD : pour chaque (n, N), nombre d'itérations de sous-gradient t* nécessaire
 pour battre la borne GNN root-only, et comparaison du temps d'inférence GNN au temps d'exécution de ces t* itérations.
 
 Sources :
@@ -16,10 +16,10 @@ Sources :
       * n=15 (run_gnn_vs_subgrad_n15.sh, trace complète jusqu'à convergence, t_max itérations) : temps(t*) = temps racine * t*/t_max
         (coût par itération supposé constant).
   Dossiers de logs : $SCRATCH/test_paper_mkp/gnn_vs_subgrad_{n15,multin}/logs (OUT_DIR des scripts de lancement),
-  modifiables par LOGS_N15 / LOGS_MULTIN. Les logs de la campagne de l'article portent les anciens noms de formulation
-  (v1ld = sld, v1cld = dld) : les deux sont acceptés.
+  modifiables par LOGS_N15 / LOGS_MULTIN. Les logs de la campagne de l'article portent l'ancien nom de formulation
+  (v1ld = sld) : les deux sont acceptés.
 
-Sorties : latex_data/time_vs_tstar_detail.csv (par instance) et latex_data/time_vs_tstar_<form>.csv (médianes par (n, N), pgfplots).
+Sorties : latex_data/time_vs_tstar_detail.csv (par instance) et latex_data/time_vs_tstar_sld.csv (médianes par (n, N), pgfplots).
 Médianes avec censure à droite : un censuré compte comme +inf ; si la médiane tombe sur un censuré, elle est rapportée comme minorant
 (colonne *_lb = 1). Usage : python3 extract_time_vs_tstar.py
 """
@@ -35,7 +35,7 @@ DETAIL = HERE / "results_gnn_vs_subgrad_detail.csv"
 _OUT = Path(os.environ.get("SCRATCH", "runs")) / "test_paper_mkp"
 LOGDIRS = {15: Path(os.environ.get("LOGS_N15", _OUT / "gnn_vs_subgrad_n15" / "logs"))}
 LOGDIRS.update({n: Path(os.environ.get("LOGS_MULTIN", _OUT / "gnn_vs_subgrad_multin" / "logs")) for n in (20, 25, 30)})
-OLD = {"sld": "v1ld", "dld": "v1cld"}
+OLD = {"sld": "v1ld"}
 
 DEPTH1_RE = re.compile(r"^\s+1\s+\d+\s+\d+\s+\d+\s+\S+%\s+\S+%\s+([0-9.]+)\s", re.M)
 FORWARD_RE = re.compile(r"Inférence pure \(forward\)\s*:\s*([0-9.eE+-]+) s")
@@ -89,7 +89,7 @@ out = HERE / "latex_data"
 with open(out / "time_vs_tstar_detail.csv", "w", newline="") as fh:
     w = csv.DictWriter(fh, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
 
-for form in ("sld", "dld"):
+for form in ("sld",):
     agg = []
     for n in (15, 20, 25, 30):
         for N in (100, 500, 1000):

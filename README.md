@@ -41,7 +41,7 @@ The code and the campaign directories use the following names for the three comp
 │   ├── mkp/              #   CCMKP (SLD / DLD). B&B binaries must run from the repository root:
 │   │                     #   they call gnn/mkp/*_scriptable*.py to export a checkpoint the first time
 │   └── ccpo/             #   CCPO, with export validation and tests
-├── models/               # trained models: mkp/sld and ccpo (paper), mkp/dld (DLD variant, not in the paper)
+├── models/               # trained models used in the paper (mkp/sld, ccpo)
 └── test_paper/           # experimental campaigns of the paper (scripts + aggregated results)
     ├── mkp/
     └── ccpo/

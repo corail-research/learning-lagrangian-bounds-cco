@@ -4,14 +4,14 @@
 #
 # Aller jusqu'à convergence du sous-gradient est trop coûteux à n ≥ 25 (≈ 0,5 s par itération
 # à n = 25 avec ζ exact). On utilise donc l'arrêt anticipé GNN_COMPARE_BOUND :
-#   (a) borne GNN en un seul forward à la racine (gnn_root / gnn_root_dld) ;
+#   (a) borne GNN en un seul forward à la racine (gnn_root) ;
 #   (b) sous-gradient à froid avec GNN_COMPARE_BOUND = <borne GNN> et T_root = 300 (plafond) :
 #       il s'arrête dès que best_upper passe sous la borne GNN, t* = itérations exécutées.
 # Sur n = 15, cette méthode redonne le t* obtenu par la trace complète.
 #
-# 180 configurations : formulation (sld, dld) × n ∈ {20, 25, 30} × N ∈ {100, 500, 1000} × graines 43..52.
-# Indexation (TASK 0-indexé) : formulation = TASK < 90 ? sld : dld ; i = TASK % 90 ;
-# n = [20, 25, 30][i / 30] ; N = [100, 500, 1000][(i % 30) / 10] ; graine = 43 + i % 10.
+# 90 configurations (borne SLD) : n ∈ {20, 25, 30} × N ∈ {100, 500, 1000} × graines 43..52.
+# Indexation (i = TASK - 1) : n = [20, 25, 30][i / 30] ; N = [100, 500, 1000][(i % 30) / 10] ;
+# graine = 43 + i % 10.
 #
 # Un seul job traite une plage de configurations (la QOS debug de Trillium n'accepte qu'un job
 # soumis à la fois) : TASK_START..TASK_END (1-indexés, inclus) ou TASK_LIST="t1 t2 ...".
@@ -50,24 +50,15 @@ GNN_TIME_LIMIT="${GNN_TIME_LIMIT:-20}"
 #     le solveur doit sortir de lui-même pour imprimer sa borne racine.
 TIME_LIMIT_S="${SUBGRAD_TIME_LIMIT:-90}"
 TASK_START="${TASK_START:-1}"
-TASK_END="${TASK_END:-180}"
+TASK_END="${TASK_END:-90}"
 
 run_task() {
-    local TASK=$(($1 - 1)) FORMULATION I N_ITEMS N_SCEN SEED GNN_MODE CKPT
-    local -a GNN_EXTRA_ARGS
-    if [[ $TASK -lt 90 ]]; then FORMULATION="sld"; I=$TASK; else FORMULATION="dld"; I=$((TASK - 90)); fi
+    local I=$(($1 - 1)) FORMULATION="sld" N_ITEMS N_SCEN SEED
     N_ITEMS=${N_ITEMS_VALUES[$((I / 30))]}
     N_SCEN=${N_VALUES[$(((I % 30) / 10))]}
     SEED=$((43 + I % 10))
-    if [[ "$FORMULATION" == "sld" ]]; then
-        GNN_MODE="gnn_root"
-        CKPT="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"
-        GNN_EXTRA_ARGS=(cuda python3 native sd_edit)
-    else
-        GNN_MODE="gnn_root_dld"
-        CKPT="models/mkp/dld/ckpt_dld_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_dld_n10_20_500ep_ep0500.pt"
-        GNN_EXTRA_ARGS=(cuda python3 native)
-    fi
+    local GNN_MODE="gnn_root" CKPT="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"
+    local -a GNN_EXTRA_ARGS=(cuda python3 native sd_edit)
     local DATASET="$INSTANCES_DIR/instance_n${N_ITEMS}_m5_N${N_SCEN}_seed${SEED}.txt"
     [[ -f "$DATASET" ]] || { echo "[ERREUR] task=$1 instance introuvable : $DATASET" >&2; return 1; }
 
