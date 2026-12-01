@@ -531,7 +531,7 @@ inline void build_edges_cpp(int n_free, int n_elig, int64_t* edge_index_out) {
     int64_t* dst = edge_index_out + n_edges;
     int64_t pos = 0;
 
-    // Clique actif-actif, par scenario (bloc de n_free noeuds consecutifs).
+    // Asset-asset clique, per scenario (block of n_free consecutive nodes).
     for (int s = 0; s < n_elig; ++s) {
         const int64_t base = static_cast<int64_t>(s) * n_free;
         for (int a = 0; a < n_free; ++a) {

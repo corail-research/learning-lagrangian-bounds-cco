@@ -47,7 +47,7 @@ class CCPOGNN(nn.Module):
                  hidden: int = 64, gnn_iters: int = 2, use_max_pool: bool = True,
                  use_edge_weight: bool = False, center_lam: bool = False, relu_h1: bool = True):
         """center_lam (option A): output centered over the ELIGIBLE scenarios,
-        for each asset (h - h.mean over E) -- see centering_A/MANIFEST.md: this is
+        for each asset (h - h.mean over E) -- this is
         NOT a neutral reparameterization when |E| < N. relu_h1: ReLU after norm1
         (True = existing models; False = as in CCMKP). Defaults = original behavior."""
         super().__init__()

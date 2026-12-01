@@ -717,11 +717,11 @@ def _solve_zeta_multi_bb(
     b_i:  np.ndarray,   # (m,) residual capacities
 ) -> tuple[float, np.ndarray]:
     """
-    Knapsack 0/1 multi-dimensionnel exact par Branch & Bound.
-    Port de mkp_problem_bnb.cpp.
+    Exact multidimensional 0/1 knapsack by Branch & Bound.
+    Port of mkp_problem_bnb.cpp.
 
     max cost^T x  s.t.  A_i x ≤ b_i,  x ∈ {0,1}^n_g
-    Retourne (valeur_optimale, x* ∈ {0,1}^n_g).
+    Returns (optimal_value, x* ∈ {0,1}^n_g).
     """
     n_g = len(cost)
     m   = len(b_i)

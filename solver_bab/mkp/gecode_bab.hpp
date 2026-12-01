@@ -124,11 +124,11 @@ struct MKPSharedData {
     int    n;         // number of decision variables (items)
     int    m;         // number of constraints per scenario
     int    N;         // number of scenarios
-    double epsilon;   // niveau de risque ε
+    double epsilon;   // risk level ε
 
     Vec1d  c;   // deterministic profits (n,)
     Vec1d  p;   // scenario probabilities (N,)
-    Vec3d  A;   // matrices de contraintes (N, m, n) — float
+    Vec3d  A;   // constraint matrices (N, m, n) — float
     Vec2d  b;   // capacities (N, m) — float
 
     // ── Integer representation for Gecode ─────────────────────────────────────

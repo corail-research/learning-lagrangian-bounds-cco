@@ -847,7 +847,7 @@ def main():
     ap.add_argument("--hidden", type=int, default=128)
     ap.add_argument("--omp_threads", type=int, default=0,
                     help="threads OpenMP par évaluation du Lagrangien (boucle scénario) ; 0 = séquentiel. "
-                         "Résultats identiques au bit près, cf. bench_train_device/MANIFEST.md")
+                         "Résultats identiques au bit près.")
     ap.add_argument("--device", default="cpu",
                     help="device du GNN (cpu|cuda) ; le Lagrangien C++ reste sur CPU (n_workers threads)")
     # ── Ablation ──

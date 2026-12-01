@@ -1,13 +1,13 @@
 """
 presolve_box_exact.py — prototype of an EXACT and CERTIFIED replacement of
-presolve_min_variance_box (solver_bab/ccpo/ccpo_ld.hpp).
+presolve_min_variance_box (solver_generic/ccpo/ccpo_ld.hpp).
 
 Problem («box» relaxation of one scenario):
     v* = min q'Σq   s.t.  Σ_i q_i = Q,  0 <= q_i <= U          (Σ symmetric positive definite)
 
 Flaw of the existing code: active set without release (a variable fixed at 0/U never comes back),
 several fixings per iteration; the final point may even violate Σq = Q. The returned value can
-therefore OVERESTIMATE v* -> satisfiable scenarios wrongly discarded (see diag_val_nodes/MANIFEST.md).
+therefore OVERESTIMATE v* -> satisfiable scenarios wrongly discarded.
 
 Method:
  1. Standard PRIMAL active set (Nocedal & Wright, alg. 16.3): start from a feasible point,

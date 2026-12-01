@@ -35,7 +35,7 @@ struct CCPOInstance {
     long long B;
     int eps_num, eps_den;
     std::vector<int> c_int;
-    std::vector<std::vector<SigmaTriplet>> sigma;  // (N,) de (i,k,val), base 0, i<=k
+    std::vector<std::vector<SigmaTriplet>> sigma;  // (N,) of (i,k,val), 0-based, i<=k
 };
 
 static CCPOInstance load_ccpo_episode(const std::string& dir)

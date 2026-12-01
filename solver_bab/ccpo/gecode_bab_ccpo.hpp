@@ -127,7 +127,7 @@ struct CCPOSharedData {
     int min_feas;                                    // ⌈(1-ε)N⌉
 
     std::vector<int> c_int;                          // (n,)
-    std::vector<std::vector<SigmaTriplet>> sigma;     // (N,) de (i,k,val), i<=k
+    std::vector<std::vector<SigmaTriplet>> sigma;     // (N,) of (i,k,val), i<=k
     std::vector<std::vector<std::vector<double>>> sigma_dense;  // (N,n,n) -- built once,
                                                                   // reused by more() at each node
                                                                   // (submatrix extraction) and
@@ -439,7 +439,7 @@ public:
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Constructeur de clonage
+    // Cloning constructor
     // ─────────────────────────────────────────────────────────────────────
     CCPOSpaceLD(CCPOSpaceLD& s)
         : IntMaximizeSpace(s), data(s.data), lambda_ld(s.lambda_ld),

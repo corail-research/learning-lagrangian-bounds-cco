@@ -33,7 +33,7 @@ class LDProblem {
 public:
     virtual ~LDProblem() = default;
 
-    virtual int           n_vars()  const = 0;   // dimension de x aplati
+    virtual int           n_vars()  const = 0;   // dimension of the flattened x
     virtual int           N_scen()  const = 0;   // number of scenarios
     virtual double        epsilon() const = 0;
     virtual const Vec1d&  p()       const = 0;   // probabilities (N,)

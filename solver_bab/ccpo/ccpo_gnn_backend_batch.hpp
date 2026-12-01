@@ -32,7 +32,7 @@ struct CCPOQuery {
 struct CCPOInstanceCtx {
     int n = 0, N = 0, L = 0, U = 0, k = 0, Q = 0, min_feas = 0;
     double c_scale = 1.0, sigma_scale = 1.0, epsilon = 0.0;
-    double B = 0.0;  // budget de risque d'origine (features v3)
+    double B = 0.0;  // original risk budget (v3 features)
     const std::vector<bool>* infeasible = nullptr;
 };
 

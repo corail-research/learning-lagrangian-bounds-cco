@@ -100,7 +100,7 @@ class MotherInstance:
     c: np.ndarray  # (n,) expected returns
     beta: np.ndarray  # (n,) loadings on the factor
     psi: np.ndarray  # (n,) variances idiosyncratiques
-    Sigma: np.ndarray  # (n, n) matrice de covariance
+    Sigma: np.ndarray  # (n, n) covariance matrix
 
     @property
     def rho_bar(self) -> float:

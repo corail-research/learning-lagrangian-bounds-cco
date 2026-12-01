@@ -1,8 +1,8 @@
 """
 ccpo_lagrangian_autograd.py — custom torch.autograd.Function for the CCPO L(λ).
 
-Wraps evaluate_ccpo_lagrangian_c (solver_bab/ccpo/ccpo_lagrangian_bind.cpp,
-compiled to a .so, called through ctypes -- same pattern as gnn/bnb_solver.cpp on the
+Wraps evaluate_ccpo_lagrangian_c (solver_generic/ccpo/ccpo_lagrangian_bind.cpp,
+compiled to a .so, called through ctypes -- same pattern as solver_bab/mkp/bnb_solver.cpp on the
 MKP side) through the envelope theorem: forward = C++ call (computes L(λ) AND the
 exact subgradient in a single pass -- see evaluate_ccpo_lagrangian in
 ccpo_ld.hpp); backward = returns this subgradient directly (no

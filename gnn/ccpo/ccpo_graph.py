@@ -1,7 +1,7 @@
 """
 ccpo_graph.py — Construction of the CCPO graph used as GNN input.
 
-On the pattern of gnn/mkp/gnn_sd_edit_native.cpp (MKP), "sd_edit" topology:
+On the pattern of solver_bab/mkp/gnn_sd_edit_native.cpp (MKP), "sd_edit" topology:
 one node per pair (free scenario j, free asset i), asset-asset clique per
 scenario, scenario-scenario star centered on a reference scenario
 (instead of a complete clique -- O(n_g·N) edges instead of O(n_g·N²)).
@@ -69,7 +69,7 @@ class CCPOResidualInstance:
     c_scale: float              # cost normalization scale (e.g. S_c of the instance)
     sigma_scale: float          # risk normalization scale (e.g. Sigma_bar*S of the instance)
     epsilon: float              # ε of the chance constraint
-    B_orig: float = 0.0         # budget de risque D'ORIGINE (avant fixations) -- features v3 seulement
+    B_orig: float = 0.0         # ORIGINAL risk budget (before any fixing) -- v3 features only
 
 
 def _dantzig_like_rank(cost_free: np.ndarray, risk_proxy: np.ndarray) -> np.ndarray:
