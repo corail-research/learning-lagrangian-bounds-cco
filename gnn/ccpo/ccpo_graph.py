@@ -12,7 +12,7 @@ features replace the `m` columns of MKP (A_ijk/b, efficiency, Dantzig
 rank per dimension...) by features drawn from the risk structure
 specific to CCPO (Σ_j[i][i], correlations with the other assets, tightness of the
 residual budget). No access to β_j/σ_f,j (deliberate choice, see
-ccpo_sld.hpp: the dense submatrix remains the only source of truth) --
+ccpo_ld.hpp: the dense submatrix remains the only source of truth) --
 everything is computed from the dense Σ_j, as zeta_solve already does.
 
 As in MKP: no raw index/rank (k/n_g, i/N) -- "arbitrary ranks
@@ -46,7 +46,7 @@ def node_dim_for(feat_version: int) -> int:
 @dataclass
 class CCPOResidualInstance:
     """Residual subproblem passed to the graph builder (same quantities
-    as those computed in CCPOSpaceSLD::more() on the C++ side -- see
+    as those computed in CCPOSpaceLD::more() on the C++ side -- see
     gecode_bab_ccpo.hpp)."""
 
     n_free: int
@@ -59,8 +59,8 @@ class CCPOResidualInstance:
     Sigma_free: np.ndarray      # (N, n_free, n_free) dense per scenario
     B_res: np.ndarray           # (N,) residual budget per scenario
     R_ext: np.ndarray           # (N, n_free) -- external linear correction per scenario
-                                 # (fixed×free cross term, see ccpo_sld.hpp
-                                 # / CCPOSpaceSLD::d_full) -- zeros at the root.
+                                 # (fixed×free cross term, see ccpo_ld.hpp
+                                 # / CCPOSpaceLD::d_full) -- zeros at the root.
     infeasible: np.ndarray      # (N,) bool -- presolve, scenarios never eligible
     depth: int                  # number of q variables already fixed (0 = root)
     n_total: int                # n of the complete instance (not n_free)
@@ -116,7 +116,7 @@ def build_node_features(inst: CCPOResidualInstance) -> np.ndarray:
         f_diag_mean_scen = diag_mean_over_scen / inst.sigma_scale
         f_diag_std_scen = diag_std_over_scen / inst.sigma_scale
         f_bres_tension = np.full(n_free, inst.B_res[j] / max(inst.sigma_scale * inst.Q_res**2, 1e-9))
-        # Fixed×free cross term (see ccpo_sld.hpp): zero at the root,
+        # Fixed×free cross term (see ccpo_ld.hpp): zero at the root,
         # indicates how much the constraint of THIS asset, for THIS scenario, has
         # been shifted by the assets already fixed active by the enclosing tree.
         f_r_ext = inst.R_ext[j] / max(inst.sigma_scale * inst.U, 1e-9)
@@ -244,7 +244,7 @@ def build_node_features_v2(inst: CCPOResidualInstance) -> np.ndarray:
 
 def build_node_features_v3(inst: CCPOResidualInstance) -> np.ndarray:
     """v3 features (NODE_DIM_V3 = 28): v2 with the normalizations of CCMKP
-    (gnn/mkp/train_SLD_sd_edit.py::build_graph). Risk unit = ORIGINAL budget
+    (gnn/mkp/train_LD_sd_edit.py::build_graph). Risk unit = ORIGINAL budget
     B (MKP: original A/b) instead of σ (global mean of the variances).
     With a_ji = U² d_ji / B (share of the original budget consumed by asset i alone
     at U lots, analogue of f_A = A/b; U fixed like b, hence independent of the node):
@@ -428,7 +428,7 @@ def build_edge_weights(inst: CCPOResidualInstance) -> np.ndarray:
 
 
 def build_edge_weights_mkp(n_free: int, n_elig: int) -> np.ndarray:
-    """CCMKP-style weights (train_SLD_sd_edit.build_graph), SAME order as build_edges:
+    """CCMKP-style weights (train_LD_sd_edit.build_graph), SAME order as build_edges:
     intra-scenario clique 1/n_free, inter-scenario star 1. Depends only on
     (n_free, n_elig) -- cached on the C++ side together with the topology."""
     if n_elig == 0:

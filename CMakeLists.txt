@@ -17,5 +17,5 @@ list(APPEND CMAKE_PREFIX_PATH "${EXTERNAL_DIR}/ortools")
 find_package(ortools CONFIG REQUIRED)
 find_package(OpenMP REQUIRED)
 
-add_subdirectory(solver_generic)   # sld_generic_core library (SLD bound)
+add_subdirectory(solver_generic)   # ld_generic_core library (LD bound)
 add_subdirectory(solver_bab)       # B&B Gecode (MKP, CCPO)

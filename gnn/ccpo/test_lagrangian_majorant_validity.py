@@ -3,7 +3,7 @@
        is a valid UPPER bound on v*;
    (b) replacing zeta_j by an UPPER BOUND zeta_bar >= zeta_j (e.g. zeta+eps, theta) gives L_bar >= L >= v*  (valid, looser);
    (c) replacing zeta_j by a LOWER BOUND (e.g. zeta-eps, or the value of a non-optimal incumbent) can give L_bar < v*  (INVALID).
-Problem (as in ccpo_sld.hpp, root, r=0): v* = max c'x  s.t. x in D, #{j : x'Sigma_j x <= B_j} >= min_feas,
+Problem (as in ccpo_ld.hpp, root, r=0): v* = max c'x  s.t. x in D, #{j : x'Sigma_j x <= B_j} >= min_feas,
 D = {x integer : sum=Q, |supp|<=k, x_i in {0}U[L,U]}. p_j = 1/N."""
 import itertools
 import numpy as np

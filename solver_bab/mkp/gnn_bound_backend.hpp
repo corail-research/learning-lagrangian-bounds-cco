@@ -2,7 +2,7 @@
 /*
  * gnn_bound_backend.hpp — Interface common to the single-node GNN bound
  * backends (modes gnn, gnn_root): GNNSdEditNative (gnn_sd_edit_native.hpp),
- * sd_edit graph + forward + L1(λ) in C++/LibTorch, in-process (SLD).
+ * sd_edit graph + forward + L1(λ) in C++/LibTorch, in-process (LD).
  *
  * gecode_bab.hpp only calls this interface (through MKPSharedData::gnn_client,
  * a GNNBoundBackend*) — the backend is built once,
@@ -33,7 +33,7 @@ public:
     // x_mask[k] ∈ {0,1,2} (0=fixed_0, 1=fixed_1, 2=free), b_res[i][j] = residual
     // capacity of scenario i / constraint j AFTER deducting the items fixed
     // to 1 (already maintained incrementally by the caller, see
-    // MKPSpaceSLD::b_res in gecode_bab.hpp — NEVER recompute it from
+    // MKPSpaceLD::b_res in gecode_bab.hpp — NEVER recompute it from
     // x_mask here: this is precisely what more() maintains at O(delta) cost
     // to avoid summing it again at each node).
     // curr_cost = profit already fixed (fp), depth = number of fixed variables.

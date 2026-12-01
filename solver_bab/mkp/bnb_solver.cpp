@@ -155,7 +155,7 @@ static void solve_one(
 // of the minimum of m separate relaxations) — faithful port of
 // solver_generic/mkp/mkp_surrogate_bound.hpp in the flat-array style of
 // this file. ζ_i returns EXACTLY the same value as solve_one (only the
-// internal optimality proof differs) — validated in the actual sequential SLD
+// internal optimality proof differs) — validated in the actual sequential LD
 // B&B (gecode_bab.hpp, MKPProblemBnBSurrogate): same nodes/objective,
 // ×2.25 faster (n=20/N=100).
 //

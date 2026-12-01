@@ -12,8 +12,8 @@ test_paper/mkp/
 ├── parse_result.py              # solver log -> one CSV line (all campaigns)
 ├── aggregate_results.sh         # per-instance CSVs -> one CSV with header
 ├── sanity_check.sh              # 4 modes on one instance, compared with the paper results
-├── sld/                         # REF and LD with the SLD bound
-├── lambda0/                     # LD0: SLD bound evaluated at λ = 0
+├── sld/                         # REF and LD (campaign folder name kept from the code history)
+├── lambda0/                     # LD0: decomposition bound evaluated at λ = 0
 └── gnn_vs_subgrad/              # root bound: one GNN forward vs t subgradient iterations
 ```
 
@@ -57,8 +57,8 @@ whose pruning bound is the fractional bound of a surrogate constraint.
 | Folder | Script | Method | Hardware (paper) | Results |
 |---|---|---|---|---|
 | `sld/` | `run_ref_array.sh` | REF: Gecode B&B without Lagrangian bound | 1/4 GPU node (4 cores) | `ref_*.csv`: 111/120 optimal (105 on Trillium, 6 on Rorqual, see notes); the other 9 runs (n = 30, N = 1000) reached the 24 h wall |
-| `sld/` | `run_gnn_array.sh` | LD, SLD bound | 4 cores + H100 | `gnn_*.csv`: 120/120 optimal |
-| `lambda0/` | `run_lambda0_nodepack.sh` | LD0: same as LD (SLD), λ = 0 at every node (`GNN_ZERO_LAMBDA=1`, no GNN call) | full CPU nodes, 48 instances × 4 cores | 116 optimal, 4 feasible at the time limit (n = 30, N = 1000) |
+| `sld/` | `run_gnn_array.sh` | LD: decomposition bound at the multipliers predicted by the GNN | 4 cores + H100 | `gnn_*.csv`: 120/120 optimal |
+| `lambda0/` | `run_lambda0_nodepack.sh` | LD0: same as LD, λ = 0 at every node (`GNN_ZERO_LAMBDA=1`, no GNN call) | full CPU nodes, 48 instances × 4 cores | 116 optimal, 4 feasible at the time limit (n = 30, N = 1000) |
 | `gnn_vs_subgrad/` | `run_gnn_vs_subgrad_n15.sh`, `run_gnn_vs_subgrad_multi_n.sh` | root bound from one GNN forward vs cold-start subgradient (t*) | 4 cores + H100 | `results_gnn_vs_subgrad_*.csv`, `latex_data/` |
 
 Notes:
@@ -101,5 +101,5 @@ The versioned CSVs were re-parsed from the original logs with the current `parse
   python3 $P/extract_time_vs_tstar.py      # -> latex_data/time_vs_tstar_*.csv
   ```
   `parse_gnn_vs_subgrad.py` appends to its CSVs: remove them first to rebuild from scratch.
-  Gaps use the optimum proven by REF, or by LD (SLD) for the instances REF did not solve.
+  Gaps use the optimum proven by REF, or by LD for the instances REF did not solve.
 - `latex_data/time_vs_tstar_sld.csv` holds the medians per (n, N) used for the t* figure of the paper.

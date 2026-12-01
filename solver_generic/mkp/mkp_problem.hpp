@@ -1,6 +1,6 @@
 #pragma once
 /*
- * mkp_problem.hpp — SLDProblem for the chance-constrained MKP.
+ * mkp_problem.hpp — LDProblem for the chance-constrained MKP.
  *
  * x ∈ {0,1}^n,  c deterministic,  A_i x ≤ b_i stochastic.
  *
@@ -8,9 +8,9 @@
  * solve_zeta  : exact multi-constraint B&B (Dantzig)      O(B&B)
  */
 
-#include "sld_base.hpp"
+#include "ld_base.hpp"
 
-class MKPProblem : public SLDProblem {
+class MKPProblem : public LDProblem {
 public:
     // c : (n,)   p : (N,)   A : (N, m, n)   b : (N, m)
     MKPProblem(Vec1d c, Vec1d p, Vec3d A, Vec2d b, double epsilon);

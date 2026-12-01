@@ -4,9 +4,9 @@
  * (inter-scenario star edges), without IPC.
  *
  * sd_edit graph: scenario-scenario edges in a star centered on scenario 0
- * (weight 1, O(n_g·N_z) edges) — see gnn/mkp/train_SLD_sd_edit.py.
- * Node features (7m+5), computation of L1(λ) (lagrangian_sld_cpp) and TorchScript
- * export (gnn/mkp/gnn_sld_scriptable.py, which does not depend on the
+ * (weight 1, O(n_g·N_z) edges) — see gnn/mkp/train_LD_sd_edit.py.
+ * Node features (7m+5), computation of L1(λ) (lagrangian_ld_cpp) and TorchScript
+ * export (gnn/mkp/gnn_ld_scriptable.py, which does not depend on the
  * topology of the graph).
  *
  * pImpl: this header does NOT depend on <torch/script.h> (only included in

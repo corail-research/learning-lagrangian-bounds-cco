@@ -4,7 +4,7 @@
  * of node states for training the GNN.
  *
  * On the pattern of solver_bab/mkp/collect_gecode_base.hpp (MKP): directly reuses
- * CCPOSpaceSLD in BoundMode::REF (no SLD bound computed,
+ * CCPOSpaceLD in BoundMode::REF (no LD bound computed,
  * more() is a no-op -- see gecode_bab_ccpo.hpp), performs a manual DFS
  * identical in spirit to solve_gecode_bab_ccpo, and dumps the state of each
  * SS_BRANCH node (before branching) that survives the natural CP pruning of
@@ -16,7 +16,7 @@
  * that is needed: the complete residual subproblem (cost_free,
  * Sigma_free, B_res, R_ext, Q_res, k_res) is rebuilt entirely from
  * q_mask + the instance data (c_int, dense Sigma, Q, k, B),
- * exactly the computation already done by CCPOSpaceSLD::more() (see
+ * exactly the computation already done by CCPOSpaceLD::more() (see
  * ccpo_dataset.py::reconstruct_residual_instance, which MUST stay exactly
  * in sync with this computation, fixed×free cross term included).
  */
@@ -36,7 +36,7 @@ struct NodeRecordCCPO {
 };
 
 inline NodeRecordCCPO collect_node_state_ccpo(
-    const CCPOSpaceSLD* space, const CCPOSharedData& data, int depth)
+    const CCPOSpaceLD* space, const CCPOSharedData& data, int depth)
 {
     NodeRecordCCPO rec;
     rec.depth = depth;
@@ -54,7 +54,7 @@ inline NodeRecordCCPO collect_node_state_ccpo(
 
 // ── Instance format: one line, everything needed to rebuild
 // CCPOSharedData on the Python side WITHOUT redoing the presolve (infeasible_scenario
-// dumped directly -- independent of λ/of the node, see ccpo_sld.hpp). ──────
+// dumped directly -- independent of λ/of the node, see ccpo_ld.hpp). ──────
 inline void write_instance_line_ccpo(
     std::ofstream& out, int instance_id, const CCPOSharedData& data, double opt)
 {
@@ -109,18 +109,18 @@ inline CCPOResult solve_gecode_bab_ccpo_collect(
         return std::chrono::duration<double>(Clock::now() - t0).count() < time_lim;
     };
 
-    using NodeTup = std::tuple<double, int, CCPOSpaceSLD*>;
+    using NodeTup = std::tuple<double, int, CCPOSpaceLD*>;
     std::vector<NodeTup> open;
 
     int64_t nodes_cnt = 0, fails = 0, max_depth_seen = 0, incumbent_impr = 0;
     double best_val = -1.0;
     bool found_any = false;
-    CCPOSpaceSLD* best = nullptr;
+    CCPOSpaceLD* best = nullptr;
 
     std::vector<NodeRecordCCPO> records;
 
     {
-        CCPOSpaceSLD* root = new CCPOSpaceSLD(&shared);
+        CCPOSpaceLD* root = new CCPOSpaceLD(&shared);
         SpaceStatus rst = root->status();
         if (rst == SS_BRANCH) {
             open.push_back({static_cast<double>(root->obj.max()), 0, root});
@@ -157,7 +157,7 @@ inline CCPOResult solve_gecode_bab_ccpo_collect(
 
         const Gecode::Choice* ch = space->choice();
         for (int a = 0; a < 2; ++a) {
-            CCPOSpaceSLD* child = static_cast<CCPOSpaceSLD*>(space->clone());
+            CCPOSpaceLD* child = static_cast<CCPOSpaceLD*>(space->clone());
             child->commit(*ch, a);
             SpaceStatus cst = child->status();
 

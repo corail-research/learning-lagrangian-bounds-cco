@@ -4,7 +4,7 @@ ccpo_gnn_scriptable_batched.py — TorchScript-able, BATCHED port of
 ccpo_gnn_model.CCPOGNN (see ccpo_gnn_model.py) -- on the exact pattern of
 gnn_sd_edit_scriptable_batched.py (MKP): same reasons (torch_geometric.data.Data
 and GatedGraphConv/MessagePassing are not scriptable, see the docstring of
-gnn_sld_scriptable.py), same block-diagonal batching strategy (B graphs
+gnn_ld_scriptable.py), same block-diagonal batching strategy (B graphs
 stacked, topology duplicated B times with an offset, WITHOUT inter-graph edges).
 
 Structural difference with MKP to note BEFORE using this module in the
@@ -56,7 +56,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from gnn.mkp.gnn_sld_scriptable import GatedGraphConvScriptable  # noqa: E402
+from gnn.mkp.gnn_ld_scriptable import GatedGraphConvScriptable  # noqa: E402
 
 NODE_DIM = 10
 CONTEXT_DIM = 11

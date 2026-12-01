@@ -1,8 +1,8 @@
 #pragma once
 /*
- * ccpo_sld.hpp — SLD Lagrangian bound for CCPO (scenario decomposition).
+ * ccpo_ld.hpp — LD Lagrangian bound for CCPO (scenario decomposition).
  *
- * Faithful to the MKP pattern (solver_generic/sld_base.hpp, sld_solver.cpp,
+ * Faithful to the MKP pattern (solver_generic/ld_base.hpp, ld_solver.cpp,
  * mkp_problem_bnb.hpp): same roles for θ_j/ζ_j/δ_j, same master (min-cost
  * knapsack over z), same subgradient loop. The breaking point with
  * MKP:
@@ -573,7 +573,7 @@ inline ZetaResult zeta_solve(
 // ── Configuration of zeta_solve for all the evaluations of L(λ) ──
 // PRODUCTION DEFAULT = (warm_mode 2, branching 1): greedy incumbent + cap ζ ≤ θ + DYNAMIC
 // branching (all EXACT: ζ identical to the old solver, checked on 64 nodes x 7 strategies, 0 difference).
-// Used by evaluate_ccpo_lagrangian(_omp) -> SLD, batched GNN driver,
+// Used by evaluate_ccpo_lagrangian(_omp) -> LD, batched GNN driver,
 // Python bindings, AND by the FEAS_ONLY mode. Does NOT AFFECT the REF mode (Gecode alone, no zeta_solve).
 // Back to the old behavior: CCPO_ZETA_WARM=0 CCPO_ZETA_BRANCH=0 (environment variables, read ONCE
 // at first use -> read-only afterwards, thread-safe under OpenMP), or ccpo_zeta_set_config(0,0).
@@ -582,7 +582,7 @@ inline ZetaResult zeta_solve(
 //               values by proximity to q*)
 //   infeas_prune : 1 = zeta_solve_ex prunes the subtrees whose continuous relaxation is infeasible (exact; no effect if branching=0)
 //   inherit_infeas : 1 = an infeasibility proof of a scenario is INHERITED (λ-independent, monotone in the tree):
-//                    z_j fixed to 0 in the Gecode space (GNN driver) and excluded from the following iterations (SLD loop)
+//                    z_j fixed to 0 in the Gecode space (GNN driver) and excluded from the following iterations (LD loop)
 //   scip_mode : 0 = disabled (default); 1 = HYBRID: zeta_solve_ex with a node budget scip_nodes; if exceeded AND if a feasible
 //               incumbent exists AND n_free >= scip_nf0 -> SCIP (through the hook, see scip_zeta.cpp); fallback to the full B&B if
 //               SCIP fails. Only has an effect if the binary installed the hook (CCPO_WITH_SCIP) and if branching=1.
@@ -894,13 +894,13 @@ inline double presolve_min_variance_box(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// solve_ccpo_sld — subgradient loop, scenario decomposition
+// solve_ccpo_ld — subgradient loop, scenario decomposition
 // ═════════════════════════════════════════════════════════════════════════
 //
-// Faithful to the MKP pattern (sld_solver.cpp) -- same reformulation as a
+// Faithful to the MKP pattern (ld_solver.cpp) -- same reformulation as a
 // min-cost knapsack over z (problem-agnostic), same centering reparameterization,
 // same decreasing step rule 1/√(t+1), same "best iterate" (best_upper).
-// Only θ_j/ζ_j change in nature (see ccpo_sld.hpp, above).
+// Only θ_j/ζ_j change in nature (see ccpo_ld.hpp, above).
 //
 // p_j = 1/N (uniform) -- consistent with the SAA chance constraint
 // Σ_j z_j ≥ ⌈(1-ε)N⌉ (a count, not a weighted sum).
@@ -909,7 +909,7 @@ inline double presolve_min_variance_box(
 // eligible for z_j=1 (excluded from the knapsack), always contribute θ_j --
 // zeta_solve is NEVER called on them (direct saving).
 
-struct SLDResult {
+struct LDResult {
     double L_star;                                     // best (= smallest) bound seen
     std::vector<std::vector<double>> lambda_star;      // (N,n) -- lambda l'ayant atteinte
     int iterations_run;
@@ -929,7 +929,7 @@ struct SLDResult {
 // ═════════════════════════════════════════════════════════════════════════
 //
 // Basic building block extracted from the subgradient loop (used by
-// solve_ccpo_sld below) and meant to be called directly from
+// solve_ccpo_ld below) and meant to be called directly from
 // outside -- in particular from a Python binding for training a
 // GNN: `L(λ)` is a VALID
 // UPPER bound for ANY λ (weak duality) -- a GNN can therefore propose any λ without the risk
@@ -937,7 +937,7 @@ struct SLDResult {
 // of λ. The returned subgradient allows training through the envelope
 // theorem (analytical backward, without differentiating the combinatorial code
 // theta_solve/zeta_solve itself) -- same mechanism as MKP
-// (lagrangian_sld_cpp + loss.backward()).
+// (lagrangian_ld_cpp + loss.backward()).
 //
 // `order` (branching order for zeta_solve) is a parameter rather than
 // recomputed here: it only depends on cost_base (fixed for the whole subtree),
@@ -995,7 +995,7 @@ inline LagrangianEval evaluate_ccpo_lagrangian(
         if (!zr.feasible) {
             infeas_found[j] = 1;
             // Can legitimately happen on a RESIDUAL subproblem (see the
-            // docstring of SLDResult::feasible) -- the feasibility of ζ_j does
+            // docstring of LDResult::feasible) -- the feasibility of ζ_j does
             // not depend on λ, so this conclusion is valid for any λ.
             delta[j] = std::numeric_limits<double>::infinity();
             sel_q[j] = tr.q;
@@ -1015,7 +1015,7 @@ inline LagrangianEval evaluate_ccpo_lagrangian(
         return {std::numeric_limits<double>::quiet_NaN(), {}, false, infeas_found};
     }
 
-    // ── Master: min-cost knapsack, exact by sorting (see sld_solver.cpp) ──
+    // ── Master: min-cost knapsack, exact by sorting (see ld_solver.cpp) ──
     std::vector<int> eligible;
     for (int j = 0; j < N; ++j)
         if (!infeasible_scenario[j]) eligible.push_back(j);
@@ -1287,11 +1287,11 @@ inline LagrangianEval evaluate_ccpo_lagrangian_lazy_omp(
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// solve_ccpo_sld — subgradient loop (calls evaluate_ccpo_lagrangian
+// solve_ccpo_ld — subgradient loop (calls evaluate_ccpo_lagrangian
 // at each iteration, without duplicating its logic)
 // ═════════════════════════════════════════════════════════════════════════
 
-inline SLDResult solve_ccpo_sld(
+inline LDResult solve_ccpo_ld(
     int n, int N, int k, int Q, int L, int U,
     const std::vector<double>& cost_base,                          // c, SANS lambda
     const std::vector<std::vector<std::vector<double>>>& Sigma,    // (N,n,n) dense per scenario

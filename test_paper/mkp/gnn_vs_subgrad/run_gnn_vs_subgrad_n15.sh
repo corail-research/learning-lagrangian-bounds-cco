@@ -1,6 +1,6 @@
 #!/bin/bash
 # test_paper/mkp/gnn_vs_subgrad/run_gnn_vs_subgrad_n15.sh — GNN vs subgradient at the root, n = 15.
-# For each instance (N ∈ {100, 500, 1000}, seeds 43..52, SLD bound):
+# For each instance (N ∈ {100, 500, 1000}, seeds 43..52, LD bound):
 #   (a) GNN bound in a single forward at the root (mode gnn_root);
 #   (b) cold-start subgradient (mode sld) with ROOT_SUBGRAD_TRACE=1 and T_root = 3000,
 #       until convergence: trace of best_upper(t) on stderr.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-gnn_sld_scriptable.py — Reimplementation of the SLD GNN (train_SLD_sd_edit.GNN) in
+gnn_ld_scriptable.py — Reimplementation of the LD GNN (train_LD_sd_edit.GNN) in
 pure torch (without torch_geometric), scriptable with torch.jit.script, for
 C++ inference through torch::jit::load() (see solver_bab/mkp/gnn_sd_edit_native.cpp).
 
@@ -20,7 +20,7 @@ replaces the generic per-batch scatter of PyG (valid only outside
 a batch — never used for training, only for inference).
 
 The parameter names (embed.*, conv1.weight, conv1.rnn.*, ...) are
-IDENTICAL to train_SLD_sd_edit.GNN, so load_state_dict(strict=True)
+IDENTICAL to train_LD_sd_edit.GNN, so load_state_dict(strict=True)
 works directly from an existing checkpoint.
 """
 from __future__ import annotations
@@ -62,7 +62,7 @@ class GatedGraphConvScriptable(nn.Module):
 
 class GNNScriptable(nn.Module):
     """
-    Port of train_SLD_sd_edit.GNN for a SINGLE graph (never batched —
+    Port of train_LD_sd_edit.GNN for a SINGLE graph (never batched —
     always the case in the B&B, one call = one node = one graph).
 
     forward(X, edge_index, edge_weight, context, n_g) -> lam (V,)
@@ -164,7 +164,7 @@ def export(checkpoint_path: str, out_path: str, device_str: str = "cpu") -> None
 
     scripted = torch.jit.script(model)
     scripted.save(out_path)
-    print(f"[gnn_sld_scriptable] TorchScript exporté vers {out_path} "
+    print(f"[gnn_ld_scriptable] TorchScript exporté vers {out_path} "
           f"(device={device_str}, center_lam={center_lam})")
 
 

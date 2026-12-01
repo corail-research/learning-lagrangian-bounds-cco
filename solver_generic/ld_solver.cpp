@@ -1,12 +1,12 @@
 /*
- * sld_solver.cpp — Generic body of the SLD algorithm.
+ * ld_solver.cpp — Generic body of the LD algorithm.
  *
- * Parameterized through SLDProblem: no knowledge of the problem here —
+ * Parameterized through LDProblem: no knowledge of the problem here —
  * only solve_theta and solve_zeta.
  *
  * Structure per iteration:
  *   (A) Lagrangian costs: cost_i = c + λ_i/p_i − Λ_sum
- *   (B) θ_i and ζ_i through SLDProblem::solve_theta / solve_zeta
+ *   (B) θ_i and ζ_i through LDProblem::solve_theta / solve_zeta
  *   (C) greedy knapsack over y
  *   (D) L1 = Σ p_i θ_i − knapsack_val
  *   (E) x̄ = Σ_i p_i x_i*
@@ -15,7 +15,7 @@
  *   (H) descent step + update λ_i += step · (x̄ − x_i*)
  */
 
-#include "sld_solver.hpp"
+#include "ld_solver.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -47,8 +47,8 @@ knapsack_min(const Vec1d& delta, const Vec1d& p, double eps)
 }
 
 // ── Generic solver ────────────────────────────────────────────────────────────
-SLDResult solve_sld(
-    SLDProblem& problem,
+LDResult solve_ld(
+    LDProblem& problem,
     int T, int log_interval, bool verbose,
     double time_limit_s, double rel_tol, int tol_window,
     double v_lower, const Vec2d& lambda_init,
@@ -177,7 +177,7 @@ SLDResult solve_sld(
             }
         }
         // Early stop: comparison with an already known bound (e.g. root GNN
-        // forward) — see the doc of target_bound (sld_solver.hpp). Placed AFTER
+        // forward) — see the doc of target_bound (ld_solver.hpp). Placed AFTER
         // the logging block (G) so that the crossing iteration stays
         // in convergence (needed to recover t* downstream).
         // Guard target_bound < 1e17 (same idiom as v_lower > -1e17
@@ -205,8 +205,8 @@ SLDResult solve_sld(
 
     auto t1 = std::chrono::high_resolution_clock::now();
 
-    SLDResult res;
-    res.SLD_star      = best_upper;
+    LDResult res;
+    res.LD_star      = best_upper;
     res.lambda_star    = std::move(best_lam);
     res.convergence    = std::move(convergence);
     res.times_s        = std::move(times_vec);

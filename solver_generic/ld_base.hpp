@@ -1,9 +1,9 @@
 #pragma once
 /*
- * sld_base.hpp — Abstract interface SLDProblem + result struct.
+ * ld_base.hpp — Abstract interface LDProblem + result struct.
  *
  * Implementing solve_theta and solve_zeta is enough to plug a new
- * problem into the generic solver solve_sld.
+ * problem into the generic solver solve_ld.
  *
  * Convention:
  *   • x is represented as a flattened real vector of dimension n_vars()
@@ -16,8 +16,8 @@
 
 // ── Result ────────────────────────────────────────────────────────────────────
 
-struct SLDResult {
-    double SLD_star;
+struct LDResult {
+    double LD_star;
     Vec2d  lambda_star;
     Vec1d  convergence;
     Vec1d  times_s;
@@ -29,9 +29,9 @@ struct SLDResult {
 
 // ── Classe abstraite ──────────────────────────────────────────────────────────
 
-class SLDProblem {
+class LDProblem {
 public:
-    virtual ~SLDProblem() = default;
+    virtual ~LDProblem() = default;
 
     virtual int           n_vars()  const = 0;   // dimension de x aplati
     virtual int           N_scen()  const = 0;   // number of scenarios

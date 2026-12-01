@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <vector>
 
-// Residual subproblem of a node (built by CCPOSpaceSLD::build_residual).
+// Residual subproblem of a node (built by CCPOSpaceLD::build_residual).
 struct CCPOResidualData {
     std::vector<int> free_vars;
     int n_free = 0, Q_res = 0, k_res = 0;

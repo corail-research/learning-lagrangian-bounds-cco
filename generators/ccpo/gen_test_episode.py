@@ -1,4 +1,4 @@
-"""gen_test_episode.py — TEST episode for the B&B comparison (REF / GNN / SLD), same parameters as
+"""gen_test_episode.py — TEST episode for the B&B comparison (REF / GNN / LD), same parameters as
 the training data (Q=round(2.5n), k=max(3,n//2), L=2, U=8, gamma=1.25, eps=0.1,
 see collect/ccpo/collect_ccpo_samples.py) but seeds DISJOINT from those of the collection (>= 7e9).
 Usage: python3 generators/ccpo/gen_test_episode.py n N i out_dir   (i = instance index)

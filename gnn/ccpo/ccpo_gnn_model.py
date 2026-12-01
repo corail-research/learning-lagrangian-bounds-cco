@@ -1,7 +1,7 @@
 """
 ccpo_gnn_model.py — GNN architecture for the prediction of λ (CCPO).
 
-Taken almost as is from gnn/mkp/train_SLD_sd_edit.py::GNN (MKP) --
+Taken almost as is from gnn/mkp/train_LD_sd_edit.py::GNN (MKP) --
 same skeleton, GatedGraphConv with 2 blocks + multi-level pooling readout,
 input dimensions adapted to ccpo_graph.py (NODE_DIM=9, CONTEXT_DIM=11 instead
 of 7m+5 and 9 on the MKP side).
@@ -23,7 +23,7 @@ ccpo_graph.py excludes these scenarios from the graph (no node) -- the GNN there
 does NOT predict λ for them. This is a deliberate simplification, NOT an
 approximation that breaks validity: weak duality holds for ANY
 λ, including a subspace where some components are fixed to 0
-(see ccpo_sld.hpp). The only risk is leaving a bound
+(see ccpo_ld.hpp). The only risk is leaving a bound
 slightly less tight than if these λ were also optimized -- never a
 soundness risk. The function predict_lambda() below explicitly builds
 the complete (N,n) matrix with zeros on the infeasible rows, ready for

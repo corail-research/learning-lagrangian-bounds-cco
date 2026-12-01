@@ -2,7 +2,7 @@
 """
 parse_gnn_vs_subgrad.py — Post-processing of run_gnn_vs_subgrad_n15.sh.
 
-For each instance (n=15, N in {100,500,1000}, seed in 43..52, SLD bound):
+For each instance (n=15, N in {100,500,1000}, seed in 43..52, LD bound):
   - reads the root-only GNN bound (logs/gnn_root_<tag>.log, line "Borne UB à la
     racine").
   - reads the convergence trace of the subgradient (logs/subgrad_<tag>.stderr.log,
@@ -98,7 +98,7 @@ def find_t_star(trace, gnn_bound):
 
 def load_ref_optimals(ref_dir: Path):
     """{(n,N,seed): objective} of the instances solved to optimality (status == OPTIMAL):
-    REF (ref_*.csv) first, otherwise LD SLD (gnn_*.csv, also an exact B&B) for the
+    REF (ref_*.csv) first, otherwise LD LD (gnn_*.csv, also an exact B&B) for the
     n = 30 instances that REF did not solve within the time limit.
     Never an unproven incumbent as a substitute."""
     optimals = {}

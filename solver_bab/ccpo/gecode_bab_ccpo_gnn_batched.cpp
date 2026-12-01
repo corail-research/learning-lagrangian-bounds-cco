@@ -77,11 +77,11 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
         return std::chrono::duration<double>(Clock::now() - t0).count() < time_lim;
     };
 
-    using NodeTup = std::tuple<double, int, CCPOSpaceSLD*>;
+    using NodeTup = std::tuple<double, int, CCPOSpaceLD*>;
     std::vector<NodeTup> open;
 
     struct Pending {
-        CCPOSpaceSLD* space;
+        CCPOSpaceLD* space;
         int depth;
         CCPOQuery query;
     };
@@ -94,10 +94,10 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
     int64_t first_level_n = 0;
     bool   has_incumbent = greedy.feasible;
     double best_val      = greedy.feasible ? greedy.value : -1.0;
-    CCPOSpaceSLD* best = nullptr;
+    CCPOSpaceLD* best = nullptr;
 
     {
-        CCPOSpaceSLD* root = new CCPOSpaceSLD(&shared);
+        CCPOSpaceLD* root = new CCPOSpaceLD(&shared);
         SpaceStatus rst = root->status();
         if (rst == SS_BRANCH) {
             open.push_back({static_cast<double>(root->obj.max()), 0, root});
@@ -111,7 +111,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
 
     // Processes a child already bounded (CP + bound possibly posted): same
     // final logic as solve_gecode_bab_ccpo.
-    auto admit_child = [&](CCPOSpaceSLD* child, int depth, SpaceStatus cst) {
+    auto admit_child = [&](CCPOSpaceLD* child, int depth, SpaceStatus cst) {
         const double cub = child->obj.max();
         if (has_incumbent && cub <= best_val + 1e-6) { ++fails; delete child; return; }
         if (cst == SS_SOLVED) {
@@ -144,7 +144,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
 
         for (int b = 0; b < B_sz; ++b) {
             Pending& p = bucket[b];
-            CCPOSpaceSLD* child = p.space;
+            CCPOSpaceLD* child = p.space;
             const CCPOQuery& qy = p.query;
             --pending_live;
 
@@ -266,7 +266,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
         const Gecode::Choice* c = space->choice();
 
         for (int a = 0; a < 2; ++a) {
-            CCPOSpaceSLD* child = static_cast<CCPOSpaceSLD*>(space->clone());
+            CCPOSpaceLD* child = static_cast<CCPOSpaceLD*>(space->clone());
             child->commit(*c, a);
             SpaceStatus cst = child->status();  // propagation CP pure d'abord
             if (cst == SS_FAILED) { ++fails; delete child; continue; }
@@ -275,7 +275,7 @@ CCPOGNNBatchedResult solve_gecode_bab_ccpo_gnn_batched(
             pd.space = child; pd.depth = depth + 1;
             if (!child->build_residual(pd.query.res)) {
                 // No free variable left on q: no Lagrangian bound
-                // (exact objective) -- as more()==false in the REF/SLD driver.
+                // (exact objective) -- as more()==false in the REF/LD driver.
                 ++out.nodes_bypassed_leaf;
                 admit_child(child, depth + 1, cst);
                 continue;

@@ -1,7 +1,7 @@
 #!/bin/bash
 # test_paper/mkp/lambda0/run_lambda0_nodepack.sh — LD0: same B&B as sld/run_gnn_array.sh
 # (gnn_batched, K = 64, surrogate ζ, T_root = 200, T_node = 50, ε = 0.1, 4 threads), but
-# the SLD bound is evaluated at λ = 0 at each node (GNN_ZERO_LAMBDA=1: GNN forward skipped,
+# the LD bound is evaluated at λ = 0 at each node (GNN_ZERO_LAMBDA=1: GNN forward skipped,
 # same evaluation of L(λ)). CPU only.
 #
 # Whole CPU nodes: each array task runs PER_NODE instances in parallel, each

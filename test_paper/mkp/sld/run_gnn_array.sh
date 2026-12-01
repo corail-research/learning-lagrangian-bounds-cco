@@ -1,5 +1,5 @@
 #!/bin/bash
-# test_paper/mkp/sld/run_gnn_array.sh — LD (SLD bound, λ predicted by the GNN) on
+# test_paper/mkp/sld/run_gnn_array.sh — LD (LD bound, λ predicted by the GNN) on
 # the 120 test instances: gnn_batched engine (DFS + buckets of K = 64 nodes
 # evaluated in one GPU forward), surrogate ζ, native LibTorch backend, one array
 # task per line of test_paper/mkp/instances_list.txt.

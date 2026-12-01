@@ -1,5 +1,5 @@
 # solver_bab: Gecode B&B with Lagrangian bounds (MKP, CCPO).
-# Included from the root CMakeLists (sld_generic_core, ortools and OpenMP are defined there).
+# Included from the root CMakeLists (ld_generic_core, ortools and OpenMP are defined there).
 # The MKP and CCPO targets are added in the dedicated sections below.
 
 # ── Gecode ────────────────────────────────────────────────────────────────────
@@ -62,7 +62,7 @@ if(GNN_DEVICE STREQUAL "cuda")
 endif()
 
 # ══ MKP ═══════════════════════════════════════════════════════════════════════
-# mkp_bab_core: Gecode B&B engine (REF / SLD / single-node GNN), batched
+# mkp_bab_core: Gecode B&B engine (REF / LD / single-node GNN), batched
 # engine (gnn_batched) and native GNN backends (TorchScript).
 add_library(mkp_bab_core STATIC
     mkp/gecode_bab.cpp
@@ -79,7 +79,7 @@ target_include_directories(mkp_bab_core PUBLIC
 target_compile_definitions(mkp_bab_core PUBLIC _GLIBCXX_USE_CXX11_ABI=1)
 target_compile_options(mkp_bab_core PRIVATE -O3 -march=native)
 target_link_libraries(mkp_bab_core PUBLIC
-    sld_generic_core ortools::ortools OpenMP::OpenMP_CXX
+    ld_generic_core ortools::ortools OpenMP::OpenMP_CXX
     ${LIBTORCH_LINK_FLAGS} ${GECODE_LINK_FLAGS}
 )
 
@@ -98,7 +98,7 @@ target_compile_options(bab_mkp_gecode_base_collect PRIVATE -O3 -march=native)
 target_link_libraries(bab_mkp_gecode_base_collect PRIVATE mkp_bab_core)
 
 # ══ CCPO ══════════════════════════════════════════════════════════════════════
-# ccpo_bab_core: CCPO Gecode B&B (REF / SLD / FEAS, see gecode_bab_ccpo.hpp) and
+# ccpo_bab_core: CCPO Gecode B&B (REF / LD / FEAS, see gecode_bab_ccpo.hpp) and
 # batched driver (GNN or λ = 0, see gecode_bab_ccpo_gnn_batched.hpp).
 add_library(ccpo_bab_core STATIC
     ccpo/gecode_bab_ccpo.cpp

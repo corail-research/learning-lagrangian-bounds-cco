@@ -1,22 +1,22 @@
-# sld_generic_core: SLD subgradient algorithm (generic) and
+# ld_generic_core: LD subgradient algorithm (generic) and
 # MKP subproblems (exact B&B, surrogate). Included from the root CMakeLists.
 
-add_library(sld_generic_core STATIC
-    sld_solver.cpp
+add_library(ld_generic_core STATIC
+    ld_solver.cpp
     mkp/mkp_problem.cpp
     mkp/mkp_problem_bnb.cpp
     mkp/mkp_problem_bnb_surrogate.cpp
 )
-target_include_directories(sld_generic_core PUBLIC
+target_include_directories(ld_generic_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/mkp
 )
-target_compile_options(sld_generic_core PRIVATE -O3 -march=native)
-target_link_libraries(sld_generic_core PUBLIC ortools::ortools OpenMP::OpenMP_CXX)
+target_compile_options(ld_generic_core PRIVATE -O3 -march=native)
+target_link_libraries(ld_generic_core PUBLIC ortools::ortools OpenMP::OpenMP_CXX)
 
 # ── CCPO ──────────────────────────────────────────────────────────────────────
 # ccpo_bound: CCPO Lagrangian bound (θ / ζ subproblems, exact presolve),
-# header-only (ccpo_sld.hpp, ccpo_presolve_exact.hpp).
+# header-only (ccpo_ld.hpp, ccpo_presolve_exact.hpp).
 add_library(ccpo_bound INTERFACE)
 target_include_directories(ccpo_bound INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/ccpo)
 

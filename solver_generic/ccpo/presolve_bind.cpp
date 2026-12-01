@@ -1,6 +1,6 @@
 // presolve_bind.cpp — ctypes binding: certified exact presolve (C++) and old presolve, for validation
 // and the recomputation of the scenario flags (collect/ccpo/recompute_presolve_flags.py). CMake target presolve_exact.
-#include "ccpo_sld.hpp"
+#include "ccpo_ld.hpp"
 
 static std::vector<std::vector<double>> to_mat(int n, const double* S) {
     std::vector<std::vector<double>> M(n, std::vector<double>(n));

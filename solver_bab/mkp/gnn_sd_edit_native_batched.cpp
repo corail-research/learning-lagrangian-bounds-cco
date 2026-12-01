@@ -15,7 +15,7 @@
  *     per query_batch() call, then duplicated B times with an offset (block
  *     diagonal, see gnn_sd_edit_scriptable_batched.py).
  *
- * lagrangian_sld_cpp (computation of ζ/L1(λ)) is still called B times separately
+ * lagrangian_ld_cpp (computation of ζ/L1(λ)) is still called B times separately
  * (once per member, on its own A_g/b_res_g/c_g) — NOT easily
  * batchable (depends on data specific to each mask), and solve_zeta_batch
  * is already parallelized with OpenMP per scenario (not the bottleneck targeted by this
@@ -259,10 +259,10 @@ void build_edges_sd_edit_cpp(int n_g, int N_z, torch::Tensor& edge_index, torch:
     edge_weight = torch::from_blob(ew.data(), {(int64_t)ew.size()}, torch::kFloat32).clone();
 }
 
-// ── lagrangian_sld (WORD-FOR-WORD port of gnn_sd_edit_native.cpp) — topology
+// ── lagrangian_ld (WORD-FOR-WORD port of gnn_sd_edit_native.cpp) — topology
 // agnostic, only reads A_g/b_res_g/c_g/lam. Duplicated (not shared) —
 // same duplication choice as the other variants in this folder. ────────────
-double lagrangian_sld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2d& b_res_g,
+double lagrangian_ld_cpp(const torch::Tensor& lam, const Vec3d& A_g, const Vec2d& b_res_g,
                            const Vec1d& c_g, int N_z, int n_g, int N, int n_fixed_z1, double epsilon,
                            bool use_surrogate_zeta)
 {
@@ -336,7 +336,7 @@ struct GNNSdEditNativeBatched::Impl {
     Vec1d c; Vec3d A; Vec2d b;
     bool use_surrogate_zeta = false;
     // zero_lambda (GNN_ZERO_LAMBDA=1, read once in the constructor): ABLATION -- the GNN forward is skipped and L(λ) is
-    // evaluated at λ = 0 by EXACTLY the same lagrangian_sld_cpp (same ζ, same OpenMP parallelism), in the SAME
+    // evaluated at λ = 0 by EXACTLY the same lagrangian_ld_cpp (same ζ, same OpenMP parallelism), in the SAME
     // batched engine (same DFS, same bucketing): only the value of λ differs from the gnn_batched campaign.
     bool zero_lambda = false;
     torch::Device device{torch::kCPU};
@@ -376,7 +376,7 @@ GNNSdEditNativeBatched::GNNSdEditNativeBatched(
     for (double pi : p)
         if (std::abs(pi - p_unif) > 1e-9)
             throw std::invalid_argument(
-                "GNNSdEditNativeBatched : p non-uniforme — lagrangian_sld suppose des "
+                "GNNSdEditNativeBatched : p non-uniforme — lagrangian_ld suppose des "
                 "scénarios équiprobables (p_i = 1/N)");
 
     if (device == "cuda") {
@@ -498,7 +498,7 @@ void GNNSdEditNativeBatched::query_batch(
         const torch::Tensor lam0 = torch::zeros({V}, torch::kFloat64);
         ub_relative_out.assign(B, 0.0);
         for (int bIdx = 0; bIdx < B; ++bIdx)
-            ub_relative_out[bIdx] = lagrangian_sld_cpp(lam0, feats[bIdx].A_g, feats[bIdx].b_res_g, feats[bIdx].c_g, N_z, n_g,
+            ub_relative_out[bIdx] = lagrangian_ld_cpp(lam0, feats[bIdx].A_g, feats[bIdx].b_res_g, feats[bIdx].c_g, N_z, n_g,
                                                        feats[bIdx].N, feats[bIdx].n_fixed_z1, impl_->epsilon,
                                                        impl_->use_surrogate_zeta);
         auto t3z = Clock::now();
@@ -560,7 +560,7 @@ void GNNSdEditNativeBatched::query_batch(
     torch::Tensor h_out_2d = h_out.view({B, V});
     for (int bIdx = 0; bIdx < B; ++bIdx) {
         torch::Tensor lam_b = h_out_2d[bIdx] * feats[bIdx].c_scale / static_cast<double>(feats[bIdx].N);
-        ub_relative_out[bIdx] = lagrangian_sld_cpp(lam_b, feats[bIdx].A_g, feats[bIdx].b_res_g,
+        ub_relative_out[bIdx] = lagrangian_ld_cpp(lam_b, feats[bIdx].A_g, feats[bIdx].b_res_g,
                                                      feats[bIdx].c_g, N_z, n_g, feats[bIdx].N,
                                                      feats[bIdx].n_fixed_z1, impl_->epsilon,
                                                      impl_->use_surrogate_zeta);

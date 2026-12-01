@@ -9,7 +9,7 @@
  *       calls -> medians. λ_GNN is written to <lambda_out> (text, %.17g) for the next phase.
  *   "subgrad" phase (CPU node): rereads λ_GNN, RE-EVALUATES L(λ_GNN) on this node (`reps` timed calls -> median: the
  *       evaluation cost of one GNN call measured on the SAME CPU as the subgradient; the bound must coincide with that of the
- *       gnn phase), then subgradient: replica of solve_ccpo_sld (ccpo_sld.hpp: cold start λ=0, step 1/sqrt(t+1),
+ *       gnn phase), then subgradient: replica of solve_ccpo_ld (ccpo_ld.hpp: cold start λ=0, step 1/sqrt(t+1),
  *       best iterate, theta_solve probing, inheritance of infeasibility according to CCPO_ZETA_INHERIT), timed per
  *       iteration and stopped as soon as best_L(t) <= L(λ_GNN). t* and its time are MEASURED (not extrapolated). The production
  *       stopping criterion rel_tol/tol_window is NOT applied (it would censor t* through slow convergence):
@@ -112,7 +112,7 @@ struct Root {
     Inst in;
     int min_feas = 0;
     std::unique_ptr<CCPOSharedData> shared;
-    CCPOSpaceSLD* space = nullptr;
+    CCPOSpaceLD* space = nullptr;
     CCPOQuery qy;
     std::vector<int> order;
     ~Root() { delete space; }
@@ -132,7 +132,7 @@ int build_root(const std::string& dir, Root& r) {
     r.shared = std::make_unique<CCPOSharedData>(r.in.n, r.in.N, r.in.k, r.in.Q, r.in.L, r.in.U, r.in.B, r.min_feas,
                                                 r.in.c_int, r.in.sigma);
     r.shared->bound_mode = BoundMode::GNN_BATCHED;
-    r.space = new CCPOSpaceSLD(r.shared.get());
+    r.space = new CCPOSpaceLD(r.shared.get());
     if (r.space->status() != SS_BRANCH) { std::cerr << "racine non branchante (résolue ou infaisable par CP)\n"; return 2; }
     if (!r.space->build_residual(r.qy.res)) { std::cerr << "racine sans variable libre\n"; return 2; }
     r.qy.b_res = r.space->b_res;

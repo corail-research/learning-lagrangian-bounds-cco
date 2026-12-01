@@ -1,11 +1,11 @@
 /*
- * scip_zeta.cpp — SCIP hook for the hybrid mode of zeta_solve (see ccpo_sld.hpp::zeta_solve_cfg, CCPOZetaConfig::scip_mode).
+ * scip_zeta.cpp — SCIP hook for the hybrid mode of zeta_solve (see ccpo_ld.hpp::zeta_solve_cfg, CCPOZetaConfig::scip_mode).
  * Compiled ONLY with SCIP (-DCCPO_WITH_SCIP in main/test; links libscip). One SCIP instance per thread (thread_local), reused
  * from one call to the next (SCIPfreeProb between two calls); validated on 2176 calls with 1/8/24 threads (0 difference).
  * Model: max c'q, Σq=Q, L·y ≤ q ≤ U·y, Σy ≤ k, q integer, y binary, q'Σq + 2r'q ≤ B (objective/∥c∥∞ and risk/B for scaling),
  * tight tolerances (feastol 1e-9, gaps 1e-9); initial solution = incumbent of the B&B; rounded q RE-CHECKED exactly by us.
  */
-#include "ccpo_sld.hpp"
+#include "ccpo_ld.hpp"
 
 #include <scip/scip.h>
 #include <scip/scipdefplugins.h>

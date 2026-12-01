@@ -1,5 +1,5 @@
 """
-train_SLD_sd_edit.py — GNN predicting the multipliers λ of the SLD bound on CC-MKP
+train_LD_sd_edit.py — GNN predicting the multipliers λ of the LD bound on CC-MKP
 (data, graph, model, bound L1(λ), check by subgradient).
 
 Data (produced by collect/mkp/collect_mkp_samples.py):
@@ -104,7 +104,7 @@ def load_instances(instances_file: str | Path) -> dict[int, dict]:
 def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
     """
     Builds a torch_geometric graph from an instance and the state of an
-    SLD B&B node.
+    LD B&B node.
 
     Must accept a single node_rec format:
 
@@ -199,7 +199,7 @@ def build_graph(inst: dict, node_rec: dict) -> Optional[pyg_data.Data]:
 
     # Scenario-level features: std and saturation count of cap_frac over j.
     # Characterize "how hard this scenario is to cover",
-    # key information for the selection y* in the SLD bound.
+    # key information for the selection y* in the LD bound.
     cap_std_scen = cap_frac.std(axis=1)                                        # (N_z,)
     cap_sat_scen = (cap_frac < 0.1).sum(axis=1).astype(np.float32) / m        # (N_z,) normalized ∈[0,1]
     f_cap_std_scen = np.broadcast_to(
@@ -572,7 +572,7 @@ class GNN(nn.Module):
     `h_item_k` = mean
     (+max) of `h_v` over the N_z scenarios, for a fixed item k — size n_g,
     independent of N, a direct analogue of the consensus `x̄_k` of the subgradient
-    update (`verify_sld`: `lam[i] += step*(x_bar - xi)`), which the head
+    update (`verify_ld`: `lam[i] += step*(x_bar - xi)`), which the head
     did not represent explicitly before it was added.
 
     `h_scen_i` is kept: an isolated test removing both
@@ -810,10 +810,10 @@ def _solve_zeta_multi_bb(
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Bound L1(λ) — differentiable implementation of SLD
+# Bound L1(λ) — differentiable implementation of LD
 # ─────────────────────────────────────────────────────────────────────────────
 
-def lagrangian_sld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
+def lagrangian_ld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
     """
     Computes L1(λ) over the free scenarios, differentiable in λ.
 
@@ -901,10 +901,10 @@ def lagrangian_sld(lam: torch.Tensor, data: pyg_data.Data) -> torch.Tensor:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Check by a pure Python subgradient — port of sld_solver.cpp
+# Check by a pure Python subgradient — port of ld_solver.cpp
 # ─────────────────────────────────────────────────────────────────────────────
 
-def verify_sld(
+def verify_ld(
     data: pyg_data.Data,
     T: int = 200,
     precision: float | None = None,
@@ -915,7 +915,7 @@ def verify_sld(
     history_out: list | None = None,
 ) -> float | tuple:
     """
-    Reproduces the sld_solver.cpp algorithm in pure Python (step 1/√(t+1))
+    Reproduces the ld_solver.cpp algorithm in pure Python (step 1/√(t+1))
     and returns the best L1 seen.
 
     lam_init: (N_z, n_g) float64; None = cold start λ=0.
@@ -1018,7 +1018,7 @@ def verify_sld(
 # ─────────────────────────────────────────────────────────────────────────────
 
 def overfit_one_graph(data: pyg_data.Data, n_epochs: int = 1000, lr: float = 1e-3):
-    """Trains the GNN on a single graph with the actual SLD bound as loss."""
+    """Trains the GNN on a single graph with the actual LD bound as loss."""
     device = torch.device("cpu")
     data   = data.to(device)
 
@@ -1030,7 +1030,7 @@ def overfit_one_graph(data: pyg_data.Data, n_epochs: int = 1000, lr: float = 1e-
     opt_val = data.opt.item()
     with torch.no_grad():
         lam0    = torch.zeros(data.N_z * data.n_g)
-        l1_init = lagrangian_sld(lam0, data).item()
+        l1_init = lagrangian_ld(lam0, data).item()
 
     print(f"\n{'='*60}")
     print(f"Overfit — n_g={data.n_g}  N_z={data.N_z}  N={data.N}  m={data.m}")
@@ -1043,7 +1043,7 @@ def overfit_one_graph(data: pyg_data.Data, n_epochs: int = 1000, lr: float = 1e-
         model.train()
         optimizer.zero_grad()
         lam  = model(data)
-        loss = lagrangian_sld(lam, data)
+        loss = lagrangian_ld(lam, data)
         loss.backward()
         optimizer.step()
         scheduler.step()
@@ -1083,10 +1083,10 @@ if __name__ == "__main__":
     if mode in ("verify", "overfit") and graphs:
         g0 = graphs[0]
         lam0    = torch.zeros(g0.N_z * g0.n_g)
-        l1_init = lagrangian_sld(lam0, g0).item()
+        l1_init = lagrangian_ld(lam0, g0).item()
         print(f"\n── Vérification SLD (T=100 itérations subgradient) ──")
         print(f"  L1(λ=0)          : {l1_init:.4f}")
-        py_best = verify_sld(g0, T=100)
+        py_best = verify_ld(g0, T=100)
         print(f"  subgradient T=100 : {py_best:.4f}")
         print(f"  opt               : {g0.opt.item():.4f}")
         print(f"  amélioration      : {(l1_init - py_best) / l1_init * 100:.1f}%")

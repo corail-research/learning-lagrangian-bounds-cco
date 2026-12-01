@@ -2,7 +2,7 @@
  * gnn_sd_edit_native.cpp — Implementation (see gnn_sd_edit_native.hpp).
  *
  * Inference through TorchScript (torch::jit::script::Module) on the sd_edit graph
- * (see the .hpp). The computation of L1(λ) (lagrangian_sld_cpp) only reads
+ * (see the .hpp). The computation of L1(λ) (lagrangian_ld_cpp) only reads
  * A_g/b_res_g/c_g/lam, never the topology of the graph.
  *
  * ζ (solve_zeta_batch, bnb_solver.cpp, #pragma omp parallel for over the
@@ -109,7 +109,7 @@ std::pair<torch::Tensor, torch::Tensor> build_edges_vectorized(
     return {edge_index, edge_weight};
 }
 
-// ── build_graph (port of gnn.mkp.train_SLD_sd_edit.build_graph) ────────
+// ── build_graph (port of gnn.mkp.train_LD_sd_edit.build_graph) ────────
 // z_mask is always "free" in our B&B use (the calling C++ more() never
 // fixes any scenario) — same assumption as the homogeneous variant.
 // N_z = N, n_fixed_z1 = 0 accordingly.
@@ -232,7 +232,7 @@ BuiltGraph build_graph_cpp(int n, int m, int N, const Vec1d& c, const Vec3d& A, 
     //    above): item_varies = complete clique per scenario (weight
     //    1/n_g, identical to the homogeneous variant); scenario_varies = STAR
     //    centered on scenario 0 (weight 1.0), the only difference with the homogeneous
-    //    variant — see gnn/mkp/train_SLD_sd_edit.py.
+    //    variant — see gnn/mkp/train_LD_sd_edit.py.
     auto [edge_index_v, edge_weight_v] = build_edges_vectorized(n_g, N_z, edge_tpl, device);
     g.edge_index = edge_index_v;
     g.edge_weight = edge_weight_v;
@@ -255,9 +255,9 @@ BuiltGraph build_graph_cpp(int n, int m, int N, const Vec1d& c, const Vec3d& A, 
     return g;
 }
 
-// ── lagrangian_sld (port of gnn/mkp/train_SLD_sd_edit.py::lagrangian_sld) ─────────────
+// ── lagrangian_ld (port of gnn/mkp/train_LD_sd_edit.py::lagrangian_ld) ─────────────
 // Topology agnostic: only reads A_g/b_res_g/c_g/lam.
-double lagrangian_sld_cpp(const torch::Tensor& lam, const BuiltGraph& g, double epsilon) {
+double lagrangian_ld_cpp(const torch::Tensor& lam, const BuiltGraph& g, double epsilon) {
     int N_z = g.N_z, n_g = g.n_g, m = static_cast<int>(g.A_g[0].size());
     auto lam_2d = lam.view({N_z, n_g}).to(torch::kFloat64).contiguous();
     auto lam_acc = lam_2d.accessor<double, 2>();
@@ -317,7 +317,7 @@ double lagrangian_sld_cpp(const torch::Tensor& lam, const BuiltGraph& g, double 
 }
 
 // ── One-shot TorchScript export (python fork, cached) ──────────────────────
-// gnn/mkp/gnn_sld_scriptable.py is topology agnostic (raw tensors X/edge_index/edge_weight/context),
+// gnn/mkp/gnn_ld_scriptable.py is topology agnostic (raw tensors X/edge_index/edge_weight/context),
 // so it can be reused as is for a checkpoint trained on sd_edit — no
 // separate export script needed.
 bool file_exists(const std::string& p) { struct stat st; return ::stat(p.c_str(), &st) == 0; }
@@ -328,7 +328,7 @@ std::string ensure_scripted_export(const std::string& checkpoint_path, const std
     if (file_exists(scripted_path) && file_mtime(scripted_path) >= file_mtime(checkpoint_path))
         return scripted_path;
 
-    std::string script = "gnn/mkp/gnn_sld_scriptable.py";
+    std::string script = "gnn/mkp/gnn_ld_scriptable.py";
 
     std::vector<char*> argv = {
         const_cast<char*>(python_exe.c_str()), const_cast<char*>(script.c_str()),
@@ -344,7 +344,7 @@ std::string ensure_scripted_export(const std::string& checkpoint_path, const std
     int status = 0;
     ::waitpid(pid, &status, 0);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-        throw std::runtime_error("GNNSdEditNative: gnn_sld_scriptable.py a échoué (checkpoint invalide ?)");
+        throw std::runtime_error("GNNSdEditNative: gnn_ld_scriptable.py a échoué (checkpoint invalide ?)");
     return scripted_path;
 }
 
@@ -369,7 +369,7 @@ GNNSdEditNative::GNNSdEditNative(const std::string& checkpoint_path, const std::
     for (double pi : p)
         if (std::abs(pi - p_unif) > 1e-9)
             throw std::invalid_argument(
-                "GNNSdEditNative : p non-uniforme — lagrangian_sld suppose des "
+                "GNNSdEditNative : p non-uniforme — lagrangian_ld suppose des "
                 "scénarios équiprobables (p_i = 1/N)");
 
     if (device == "cuda") {
@@ -401,7 +401,7 @@ double GNNSdEditNative::query(const std::vector<int8_t>& x_mask, const Vec2d& b_
 
     auto t0 = Clock::now();
     // b_res is already up to date (maintained incrementally by the caller, see
-    // MKPSpaceSLD::b_res in gecode_bab.hpp) — NO LONGER recomputed here
+    // MKPSpaceLD::b_res in gecode_bab.hpp) — NO LONGER recomputed here
     // from x_mask: the old version rescanned ALL the variables
     // fixed to 1 since the root at each call (cost growing with
     // depth).
@@ -426,7 +426,7 @@ double GNNSdEditNative::query(const std::vector<int8_t>& x_mask, const Vec2d& b_
     torch::Tensor lam = h_out * g.c_scale / static_cast<double>(g.N);
     auto t2 = Clock::now();
 
-    double ub_relative = lagrangian_sld_cpp(lam, g, impl_->epsilon);
+    double ub_relative = lagrangian_ld_cpp(lam, g, impl_->epsilon);
     auto t3 = Clock::now();
 
     timing.t_graph_build_s    = std::chrono::duration<double>(t1 - t0).count();

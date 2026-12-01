@@ -1,5 +1,5 @@
 /*
- * main_gecode.cpp — CLI for the Gecode B&B + SLD bound.
+ * main_gecode.cpp — CLI for the Gecode B&B + LD bound.
  *
  * Usage:
  *   bab_mkp_gecode  <dataset.txt>  [epsilon]  [T_node]  [time_limit_s]  [replication]
@@ -91,7 +91,7 @@ int main(int argc, char* argv[])
     // gecode_bab_gnn_batched.hpp, validated on a robustness
     // sweep: same optima as REF/gnn over all n∈{10,20}×N∈{20,50,100,500})
     // or "ref"
-    // (bare SLD skeleton, without bound — reference to isolate the effect of the
+    // (bare LD skeleton, without bound — reference to isolate the effect of the
     // branching/incumbent/DFS engine from the effect of the bound itself).
     std::string mode_str    = (argc > 7) ? argv[7] : "sld";
     if (mode_str == "dld" || mode_str == "gnn_root_dld" || mode_str == "gnn_batched_dld") {
@@ -101,7 +101,7 @@ int main(int argc, char* argv[])
     BoundMode   bound_mode  = (mode_str == "gnn")            ? BoundMode::GNN
                             : (mode_str == "gnn_root")       ? BoundMode::GNN_ROOT
                             : (mode_str == "ref")            ? BoundMode::REF
-                                                             : BoundMode::SLD;
+                                                             : BoundMode::LD;
     // patience: "patience" enables the convergence mode, otherwise fixed iterations
     // (ignored in gnn mode: no subgradient to converge)
     bool        patience    = (argc > 8) && std::string(argv[8]) == "patience";
@@ -155,7 +155,7 @@ int main(int argc, char* argv[])
     //     of L1(λ)) through solve_zeta_batch vs solve_zeta_batch_surrogate
     //     (bnb_solver.cpp, see GNNSdEditNativeBatched::use_surrogate_zeta).
     // Same exact ζ_i value with both methods (only the internal optimality
-    // proof differs) — validated ×2.25 faster in the sequential SLD
+    // proof differs) — validated ×2.25 faster in the sequential LD
     // B&B (n=20/N=100). Argument 21 (20 already taken by
     // gnn_batched_max_depth_frac, gnn_batched mode).
     std::string zeta_method_str = (argc > 20) ? argv[20] : "bnb";
@@ -194,8 +194,8 @@ int main(int argc, char* argv[])
 
     // ── mode=gnn_batched: DFS engine + GNN backend fully separate
     // (solve_gecode_bab_mkp_gnn_batched, gecode_bab_gnn_batched.hpp) — shares
-    // neither BoundMode nor MKPSpaceSLD/solve_gecode_bab_mkp with the
-    // other modes, hence handled separately here and returns before the SLD/
+    // neither BoundMode nor MKPSpaceLD/solve_gecode_bab_mkp with the
+    // other modes, hence handled separately here and returns before the LD/
     // GNN/GNN_ROOT/REF path below.
     if (mode_str == "gnn_batched") {
         std::cout << "═══════════════════════════════════════════════════\n";
@@ -275,7 +275,7 @@ int main(int argc, char* argv[])
 
     std::cout << "═══════════════════════════════════════════════════\n";
     std::cout << "  CCMKP — Gecode BAB + borne "
-              << (bound_mode == BoundMode::SLD          ? "SLD (ζ exact B&B)"
+              << (bound_mode == BoundMode::LD          ? "SLD (ζ exact B&B)"
                 : bound_mode == BoundMode::REF           ? "REF (squelette nu, sans borne)"
                 : bound_mode == BoundMode::GNN_ROOT      ? "GNN_ROOT (one-shot SLD, racine seulement, REF ensuite)"
                                                           : "GNN (one-shot, pas de sous-gradient)")
@@ -289,7 +289,7 @@ int main(int argc, char* argv[])
               << "  time_limit=" << time_limit << "s"
               << "  mode=" << mode_str
               << (patience ? ("  patience=oui(tol=" + std::to_string(patience_tol) + ")") : "  patience=non")
-              << ((bound_mode == BoundMode::SLD && use_surrogate_zeta) ? "  zeta_method=surrogate" : "")
+              << ((bound_mode == BoundMode::LD && use_surrogate_zeta) ? "  zeta_method=surrogate" : "")
               << ((bound_mode == BoundMode::GNN || bound_mode == BoundMode::GNN_ROOT) ? ("  gnn_backend=" + gnn_backend + "  gnn_variant=" + gnn_variant) : "")
               << ((bound_mode == BoundMode::GNN && gnn_min_depth_frac > 0.0) ? ("  gnn_min_depth_frac=" + std::to_string(gnn_min_depth_frac)) : "")
               << ((bound_mode == BoundMode::GNN && gnn_min_gap_frac > 0.0) ? ("  gnn_min_gap_frac=" + std::to_string(gnn_min_gap_frac)) : "")
@@ -297,7 +297,7 @@ int main(int argc, char* argv[])
               << "\n";
     std::cout << "───────────────────────────────────────────────────\n";
 
-    GecodeSLDResult res = solve_gecode_bab_mkp(
+    GecodeLDResult res = solve_gecode_bab_mkp(
         inst.n, inst.m, inst.N, epsilon,
         inst.c, inst.p, inst.A, inst.b,
         time_limit, T_root, T_node, bound_mode,

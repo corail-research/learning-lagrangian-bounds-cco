@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 gnn_sd_edit_scriptable_batched.py — BATCHED variant of
-gnn.mkp.gnn_sld_scriptable.GNNScriptable: instead of a single graph per forward
+gnn.mkp.gnn_ld_scriptable.GNNScriptable: instead of a single graph per forward
 call, accepts B graphs stacked block-diagonally (B&B nodes processed in batches).
 
 Why block-diagonal (edge_index/edge_weight duplicated B times with an offset
@@ -11,12 +11,12 @@ item depth, guaranteed by the bucketing by n_g) AND N (same instance
 being solved) — so the topology AND the edge weights are
 IDENTICAL for all members of the batch. Block-diagonal is the
 simplest and least risky approach for a first test: GatedGraphConvScriptable
-(gnn.mkp.gnn_sld_scriptable) is reused WITHOUT ANY CHANGE — the generic
+(gnn.mkp.gnn_ld_scriptable) is reused WITHOUT ANY CHANGE — the generic
 scatter/index_add_ treats the batch as one large graph with
 disconnected components, which is mathematically identical to B separate
 calls.
 
-Same parameter names as GNNScriptable/gnn.mkp.train_SLD_sd_edit.GNN
+Same parameter names as GNNScriptable/gnn.mkp.train_LD_sd_edit.GNN
 → load_state_dict(strict=True) works directly from an existing production
 checkpoint (no retraining needed to validate the batching).
 
@@ -40,7 +40,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from gnn.mkp.gnn_sld_scriptable import GatedGraphConvScriptable  # noqa: E402
+from gnn.mkp.gnn_ld_scriptable import GatedGraphConvScriptable  # noqa: E402
 
 
 class GNNSdEditScriptableBatched(nn.Module):

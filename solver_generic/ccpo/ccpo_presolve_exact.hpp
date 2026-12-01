@@ -4,7 +4,7 @@
 // cases against the enumeration of the 3^n active sets, and on 3.74 M scenarios of the training collection).
 //
 // Problem (box relaxation of one scenario): v* = min q'Σq  s.t.  Σq = Q, 0 <= q <= U.
-// Replaces presolve_min_variance_box (ccpo_sld.hpp), whose active set never releases a fixed
+// Replaces presolve_min_variance_box (ccpo_ld.hpp), whose active set never releases a fixed
 // variable and can OVERESTIMATE v* (satisfiable scenarios wrongly discarded).
 //
 //  1. Standard primal active set: one blocking constraint per step, release of the most negative multiplier,

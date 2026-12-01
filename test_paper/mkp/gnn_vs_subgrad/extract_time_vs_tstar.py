@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-extract_time_vs_tstar.py — MKP, SLD bound: for each (n, N), number of subgradient iterations t* needed
+extract_time_vs_tstar.py — MKP, LD bound: for each (n, N), number of subgradient iterations t* needed
 to beat the root-only GNN bound, and comparison of the GNN inference time with the run time of these t* iterations.
 
 Sources:

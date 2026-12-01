@@ -2,7 +2,7 @@
 bnb_solver.py — ctypes wrapper for solve_zeta_batch (C++).
 
 Compiles bnb_solver.cpp automatically if the .so is missing or older.
-Used by lagrangian_sld() and verify_sld() (train_SLD_sd_edit.py).
+Used by lagrangian_ld() and verify_ld() (train_LD_sd_edit.py).
 """
 
 import ctypes

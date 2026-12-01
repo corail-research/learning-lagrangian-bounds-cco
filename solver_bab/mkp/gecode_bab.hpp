@@ -1,6 +1,6 @@
 #pragma once
 /*
- * gecode_bab_sld.hpp — Gecode B&B for CCMKP with an SLD bound at each node.
+ * gecode_bab.hpp — Gecode B&B for CCMKP with an LD bound at each node.
  *
  * ═══════════════════════════════════════════════════════════════════════════════
  * GENERAL ARCHITECTURE
@@ -8,13 +8,13 @@
  *
  * This file combines two mechanisms:
  *
- *  1. A Gecode CP model (MKPSpaceSLD, inherits from IntMaximizeSpace):
+ *  1. A Gecode CP model (MKPSpaceLD, inherits from IntMaximizeSpace):
  *     - encodes CCMKP as a program over integer/Boolean variables
  *     - Gecode drives the B&B tree, handles propagation and the cloning of spaces
  *
  *  2. A Lagrangian bounding (method more()):
  *     - called after each branching decision
- *     - computes SLD on the residual subproblem (variables still free)
+ *     - computes LD on the residual subproblem (variables still free)
  *     - posts the constraint  obj ≤ ⌈UB⌉  in the current space
  *     - Gecode uses this bound to prune unpromising branches
  *
@@ -36,7 +36,7 @@
  * This avoids a Big-M constant and gives an exact CP propagation.
  *
  * ═══════════════════════════════════════════════════════════════════════════════
- * SLD BOUND AT THE NODES OF THE TREE
+ * LD BOUND AT THE NODES OF THE TREE
  * ═══════════════════════════════════════════════════════════════════════════════
  *
  * After each fixing of a variable x_k = v by the brancher, more() is called:
@@ -46,8 +46,8 @@
  *   1. Fixed profit      : fp = Σ_{k ∈ F₁} c_k
  *   2. Reduced capacity  : b̃_i[j] = b_i[j] − Σ_{k ∈ F₁} A_i[j][k]
  *   3. Residual subproblem on L (with b̃_i, A restricted to the columns L)
- *   4. SLD* = solve_sld(subproblem, T_node iterations)
- *   5. UB = fp + SLD*
+ *   4. LD* = solve_ld(subproblem, T_node iterations)
+ *   5. UB = fp + LD*
  *   6. We post  obj ≤ ⌈UB × SCALE⌉  (SCALE=1000: float→int conversion for Gecode)
  *
  * If UB ≤ best known solution (incumbent), Gecode detects the contradiction
@@ -64,8 +64,8 @@
  * the same read-only MKPSharedData, which lives in the calling function.
  */
 
-#include "../../solver_generic/sld_base.hpp"
-#include "../../solver_generic/sld_solver.hpp"
+#include "../../solver_generic/ld_base.hpp"
+#include "../../solver_generic/ld_solver.hpp"
 #include "../../solver_generic/mkp/mkp_problem_bnb.hpp"
 #include "../../solver_generic/mkp/mkp_problem_bnb_surrogate.hpp"
 #include "gnn_bound_backend.hpp"
@@ -87,7 +87,7 @@
 using namespace Gecode;
 
 // ── Bound computation mode at the nodes ──────────────────────────────────────
-// SLD  : ζᵢ solved exactly (multidimensional B&B) → tight bound, slow
+// LD  : ζᵢ solved exactly (multidimensional B&B) → tight bound, slow
 // GNN   : one-shot bound predicted by a pre-trained GNN (gnn_bound_backend.hpp)
 //         — no subgradient descent, one inference per more() call
 //         — AT EACH node.
@@ -97,28 +97,28 @@ using namespace Gecode;
 //         Tests whether the root bound alone, without paying it again at each node,
 //         is enough to prune the tree usefully (cost/quality trade-off opposite
 //         to the full GNN mode).
-// REF   : BARE SLD skeleton — same class, same branching heuristic
+// REF   : BARE LD skeleton — same class, same branching heuristic
 //         (RATIO order), same greedy incumbent initialization, same custom DFS
 //         engine (solve_gecode_bab_mkp) — but more() rebuilds NO
 //         subproblem and computes/posts NO bound. Serves as reference
 //         to compare "Gecode base" (native Gecode BAB, declaration order,
-//         no initial incumbent) with SLD for a FIXED heuristic/engine:
+//         no initial incumbent) with LD for a FIXED heuristic/engine:
 //         the gap base vs REF isolates the effect of branching+incumbent+engine;
-//         the gap REF vs SLD isolates the effect of the bound alone.
-enum class BoundMode { SLD, GNN, GNN_ROOT, REF };
+//         the gap REF vs LD isolates the effect of the bound alone.
+enum class BoundMode { LD, GNN, GNN_ROOT, REF };
 
 // ═════════════════════════════════════════════════════════════════════════════
 // MKPSharedData — data shared between all the Gecode spaces
 // ═════════════════════════════════════════════════════════════════════════════
 //
 // Contains the problem data in two forms:
-//   - floating-point (c, p, A, b): used by SLD (more())
+//   - floating-point (c, p, A, b): used by LD (more())
 //   - integer  (c_int, A_int, b_int, SCALE=1000): used by the Gecode CP
 //     formulation, which only accepts integers in linear constraints.
 //
 // Lifetime: must remain valid during the whole B&B search.
-// This struct is built in solve_gecode_sld_mkp and its address is passed
-// to the root MKPSpaceSLD, then copied (as a pointer) at each clone.
+// This struct is built in solve_gecode_ld_mkp and its address is passed
+// to the root MKPSpaceLD, then copied (as a pointer) at each clone.
 
 struct MKPSharedData {
     int    n;         // number of decision variables (items)
@@ -160,9 +160,9 @@ struct MKPSharedData {
     std::vector<std::vector<int>>              b_int;   // b × SCALE (floor, conservatif)
     int obj_max;   // upper bound on obj (= Σ max(0, c_int[k])), for the domain of obj
 
-    // ── SLD options for the calls in more() ──────────────────────────────────
-    BoundMode bound_mode = BoundMode::SLD;
-    // SLD mode only: method used for ζ_i at
+    // ── LD options for the calls in more() ──────────────────────────────────
+    BoundMode bound_mode = BoundMode::LD;
+    // LD mode only: method used for ζ_i at
     // each node. false (default) = MKPProblemBnB (Dantzig + LP relaxation per
     // dimension, historical/production method). true = MKPProblemBnBSurrogate
     // (same exact ζ_i, surrogate branching bound — see
@@ -183,7 +183,7 @@ struct MKPSharedData {
     // GNN_COMPARE_BOUND (read in solve_gecode_bab_mkp, gecode_bab.cpp).
     // 1e18 (default) = disabled (never reached, historical behavior
     // unchanged). Ignored at the following nodes (T_node) — the comparison with the GNN
-    // only concerns the root. Added after observing that the SLD/exact ζ
+    // only concerns the root. Added after observing that the LD/exact ζ
     // subgradient becomes ~500x more expensive per iteration at n=25 than at n=15:
     // running until
     // full convergence or up to T_root=3000 is impractical, whereas
@@ -201,7 +201,7 @@ struct MKPSharedData {
 
     // ── Statistics counters (mutable: modified in more() through const*) ──────
     //
-    // ub_tightened: number of times the SLD bound is strictly smaller
+    // ub_tightened: number of times the LD bound is strictly smaller
     //   than the current domain of obj (ub_int < obj.max()). Measures the usefulness of
     //   computing the bound at the internal nodes vs only at the root.
     //
@@ -212,7 +212,7 @@ struct MKPSharedData {
     //   The other fails (engine.statistics().fail − fails_from_bound) are
     //   due to CP propagation (reification, chance constraint, etc.).
     // ── Initial incumbent (optional) ──────────────────────────────────────────
-    // If > 0, obj >= initial_lb_int is posted in the constructor of MKPSpaceSLD.
+    // If > 0, obj >= initial_lb_int is posted in the constructor of MKPSpaceLD.
     // This avoids exploring branches whose objective cannot exceed an
     // already known solution (typically: the greedy solution).
     int initial_lb_int = 0;
@@ -228,16 +228,16 @@ struct MKPSharedData {
     mutable double t_bound_total_s   = 0.0; // total cumulative time in all more() calls
 
     // ── Diagnostic: cost of space cloning (Space::copy(), one per node) ───────
-    // Isolates the time spent copying OUR state (lambda_sld/b_res/
+    // Isolates the time spent copying OUR state (lambda_ld/b_res/
     // fixed_mask), distinct from the rest of t_bab_pure_s (native Gecode cloning of the
     // BoolVarArray/propagators + CP propagation + dispatch of the BoundBrancher).
-    mutable int64_t clone_count      = 0;   // number of calls to MKPSpaceSLD::copy()
+    mutable int64_t clone_count      = 0;   // number of calls to MKPSpaceLD::copy()
     mutable double  t_clone_state_s  = 0.0; // cumulative time copying lambda/b_res/fixed_mask
     mutable double  t_clone_total_s  = 0.0; // cumulative time of the FULL cloning (Gecode base + our state)
 
     // ── Per-depth statistics ──────────────────────────────────────────────────
     // Goal: detect a depth beyond which computing the bound
-    // (SLD/GNN) no longer causes any fail, to assess whether one can
+    // (LD/GNN) no longer causes any fail, to assess whether one can
     // stop recomputing/posting it past this threshold (cost/quality trade-off).
     // Indexed by depth = number of x variables fixed at the time of the
     // more() call (0 = root, n = leaf) — same definition as /*depth=*/ in
@@ -253,13 +253,13 @@ struct MKPSharedData {
     // without fails but where the bound is already almost free does not get the same
     // verdict as a depth without fails where it stays expensive (e.g. GNN: the
     // cost per node does not necessarily decrease with depth as
-    // that of SLD does, whose residual subproblem shrinks).
+    // that of LD does, whose residual subproblem shrinks).
     mutable std::vector<double>  t_bound_by_depth;
 
     // ── GNN mode (bound_mode == BoundMode::GNN) ───────────────────────────────
     // gnn_client is NOT owned here (lifetime managed by
     // solve_gecode_bab_mkp, which outlives all space clones — same
-    // pattern as this struct itself with respect to the MKPSpaceSLD). Interface
+    // pattern as this struct itself with respect to the MKPSpaceLD). Interface
     // common to both backends (IPC or native LibTorch) — see gnn_bound_backend.hpp.
     GNNBoundBackend* gnn_client = nullptr;
     // Relative depth threshold (depth/n) below which the GNN call is
@@ -309,7 +309,7 @@ struct MKPSharedData {
     // calls are wasted on nodes that CP alone would have
     // killed anyway. gecode_bab_gnn_batched.cpp already applied this decoupling
     // (SimpleBrancher::commit() computes no bound). Default false: NO change
-    // of behavior for the other users of MKPSpaceSLD/BoundBrancher,
+    // of behavior for the other users of MKPSpaceLD/BoundBrancher,
     // which keep the historical commit()→more()
     // fusion. Set to true only in solve_gecode_bab_mkp.
     bool defer_bound_to_driver = false;
@@ -384,29 +384,29 @@ struct MKPSharedData {
 };
 
 // ═════════════════════════════════════════════════════════════════════════════
-// GecodeSLDResult — solve statistics returned to the caller
+// GecodeLDResult — solve statistics returned to the caller
 // ═════════════════════════════════════════════════════════════════════════════
 
-struct GecodeSLDResult {
+struct GecodeLDResult {
     double      objective;     // objective value of the best solution (unscaled)
     bool        optimal;       // true if optimality proven (tree exhausted)
     bool        feasible;      // true if at least one feasible solution found
     double      greedy_value;  // value of the greedy solution used as initial incumbent
-    double      best_open_ub;  // best SLD UB seen on a non-pruned node (≥ objective if optimal)
+    double      best_open_ub;  // best LD UB seen on a non-pruned node (≥ objective if optimal)
     double      solve_time_s;  // total solve time (construction + B&B)
     int64_t     nodes;              // total Gecode nodes (engine.statistics().node)
     int64_t     fails;              // failed nodes (propagation + bound, in total)
-    int64_t     fails_from_bound;   // subset: fails caused directly by our SLD bound
+    int64_t     fails_from_bound;   // subset: fails caused directly by our LD bound
     int64_t     fails_from_cp;      // estimated = fails − fails_from_bound (native CP propagation)
     int64_t     incumbent_improvements; // number of times a better solution was found
     int64_t     more_calls;           // total calls to more() (= branches explored with a successful commit)
-    int64_t     ub_tightened;         // subset: the SLD bound actually reduced obj.max()
+    int64_t     ub_tightened;         // subset: the LD bound actually reduced obj.max()
     int64_t     depth;                // maximum depth reached in the tree
     double      root_bound_time_s;    // time of the first call to more() (cold start, T_root iters)
     double      root_bound_value = 0.0; // value of the bound at the first more() call (root); 0.0 in REF mode
     double      t_bound_total_s;      // cumulative time in all more() calls
     double      t_bab_pure_s;         // temps B&B pur = t_total - t_bound_total
-    int64_t     clone_count = 0;      // number of calls to MKPSpaceSLD::copy() (~1/node, sometimes more)
+    int64_t     clone_count = 0;      // number of calls to MKPSpaceLD::copy() (~1/node, sometimes more)
     double      t_clone_state_s = 0.0; // subset of t_bab_pure_s: copy of lambda/b_res/fixed_mask
     double      t_clone_total_s = 0.0; // subset of t_bab_pure_s: full cloning (base + state)
     std::string status;               // "OPTIMAL" | "FEASIBLE" | "INFEASIBLE" | "TIMEOUT"
@@ -437,14 +437,14 @@ struct GecodeSLDResult {
 };
 
 // ═════════════════════════════════════════════════════════════════════════════
-// MKPSpaceSLD — Gecode search space for CCMKP + SLD bound
+// MKPSpaceLD — Gecode search space for CCMKP + LD bound
 // ═════════════════════════════════════════════════════════════════════════════
 //
 // Inherits from IntMaximizeSpace: Gecode drives the maximization automatically
 // (it maintains a lower bound = best solution, and prunes the
 // branches whose objective cannot exceed this bound).
 
-class MKPSpaceSLD : public IntMaximizeSpace {
+class MKPSpaceLD : public IntMaximizeSpace {
 public:
     BoolVarArray x;    // x[k] ∈ {0,1}: item k selected or not
     BoolVarArray z;    // z[i] ∈ {0,1}: scenario i satisfied or not
@@ -453,9 +453,9 @@ public:
     // Pointer to the shared data (read-only, not cloned).
     const MKPSharedData* data;
 
-    // Lagrangian multipliers (N × n), inherited/updated by more() in SLD mode;
+    // Lagrangian multipliers (N × n), inherited/updated by more() in LD mode;
     // empty in the other modes → no memory overhead.
-    Vec2d lambda_sld;    // (N, n)      — mode SLD
+    Vec2d lambda_ld;    // (N, n)      — mode LD
 
     // false → first call: cold start (T_root iters); true → warm start (T_node iters)
     bool lambda_warmed = false;
@@ -477,14 +477,14 @@ public:
     double               fp_running = 0.0;
 
     // ─────────────────────────────────────────────────────────────────────────
-    // BoundBrancher — custom brancher that triggers the SLD bounding
+    // BoundBrancher — custom brancher that triggers the LD bounding
     // ─────────────────────────────────────────────────────────────────────────
     //
     // Gecode uses "branchers" to choose which variable to instantiate and
     // with which value. This brancher only handles the variables x[k].
     //
     // Main role: after each commit (fixing x[k] = v), call
-    // more() on the space to compute the SLD bound and post it as the
+    // more() on the space to compute the LD bound and post it as the
     // constraint obj ≤ ⌈UB⌉.
     //
     // If the constraint is contradictory (bound < best known solution),
@@ -547,7 +547,7 @@ public:
         // and the first one not yet fixed is taken — identical to bab_mkp.cpp.
         // Value 1 tried first (favors selecting profitable items).
         Choice* choice(Space& home) override {
-            const auto& order = static_cast<MKPSpaceSLD&>(home).data->branch_order;
+            const auto& order = static_cast<MKPSpaceLD&>(home).data->branch_order;
             for (int k : order)
                 if (!vars[k].assigned())
                     return new PosVal(*this, k, 1);
@@ -567,7 +567,7 @@ public:
         // a == 1: alternative branch → x[pos] = 0
         //
         // After the fixing, if propagation has not failed, more() is called
-        // to compute the SLD bound on the residual subproblem and post it
+        // to compute the LD bound on the residual subproblem and post it
         // as a constraint on obj. If this constraint is infeasible (bound < LB),
         // Gecode detects ES_FAILED at the next propagation.
         //
@@ -587,7 +587,7 @@ public:
             ExecStatus es = me_failed(vars[pos].eq(home, val))
                             ? ES_FAILED : ES_OK;
 
-            auto& sp = static_cast<MKPSpaceSLD&>(home);
+            auto& sp = static_cast<MKPSpaceLD&>(home);
             // Only computes the bound if the fixing is consistent with the constraints
             if (es == ES_OK && !sp.data->defer_bound_to_driver)
                 sp.more();
@@ -614,12 +614,12 @@ public:
     //
     // The integer coefficients (c_int, A_int, b_int) come from MKPSharedData.
 
-    explicit MKPSpaceSLD(const MKPSharedData* d)
+    explicit MKPSpaceLD(const MKPSharedData* d)
         : x(*this, d->n, 0, 1),
           z(*this, d->N, 0, 1),
           obj(*this, 0, d->obj_max),
           data(d),
-          lambda_sld (d->bound_mode == BoundMode::SLD
+          lambda_ld (d->bound_mode == BoundMode::LD
                        ? Vec2d(d->N, Vec1d(d->n, 0.0)) : Vec2d{}),
           b_res(d->b),                    // root: no item fixed, full capacity
           fixed_mask(d->n, 0)
@@ -684,7 +684,7 @@ public:
     // branches independently. This constructor copies the CP variables into the
     // new home space (through update()) and copies the data pointer (not the data).
 
-    MKPSpaceSLD(MKPSpaceSLD& s)
+    MKPSpaceLD(MKPSpaceLD& s)
         : IntMaximizeSpace(s), data(s.data),
           lambda_warmed(s.lambda_warmed)
     {
@@ -698,7 +698,7 @@ public:
         // native Gecode cloning).
         using Clock = std::chrono::steady_clock;
         auto t_clone_start = Clock::now();
-        lambda_sld  = s.lambda_sld;
+        lambda_ld  = s.lambda_ld;
         b_res        = s.b_res;
         fixed_mask   = s.fixed_mask;
         fp_running   = s.fp_running;
@@ -718,7 +718,7 @@ public:
     Space* copy() override {
         using Clock = std::chrono::steady_clock;
         auto t0 = Clock::now();
-        Space* s = new MKPSpaceSLD(*this);
+        Space* s = new MKPSpaceLD(*this);
         data->t_clone_total_s += std::chrono::duration<double>(Clock::now() - t0).count();
         return s;
     }
@@ -729,7 +729,7 @@ public:
     IntVar  cost()  const override { return obj; }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // more() — computation of the SLD bound and propagation in the current space
+    // more() — computation of the LD bound and propagation in the current space
     // ─────────────────────────────────────────────────────────────────────────
     //
     // Called by BoundBrancher::commit() after each fixing of a variable x[k].
@@ -741,8 +741,8 @@ public:
     //        c_free   = c restricted to L
     //        A_free   = A restricted to the columns L
     //        b_adj[i][j] = b[i][j] - Σ_{k ∈ F₁} A[i][j][k]   (residual capacity)
-    //   4. Call solve_sld() on this subproblem to obtain SLD*.
-    //   5. UB = fp + SLD*
+    //   4. Call solve_ld() on this subproblem to obtain LD*.
+    //   5. UB = fp + LD*
     //   6. Post  obj ≤ ⌈UB × SCALE⌉  in the current space.
     //      If this constraint contradicts the current domain of obj,
     //      Gecode propagation will detect a failure → branch pruned.
@@ -761,8 +761,8 @@ public:
     // BoundBrancher::commit() (defer_bound_to_driver == false).
 
     bool more() {
-        // REF mode: bare SLD skeleton — same branching heuristic, same
-        // greedy incumbent, same DFS engine as SLD, but NO
+        // REF mode: bare LD skeleton — same branching heuristic, same
+        // greedy incumbent, same DFS engine as LD, but NO
         // subproblem reconstruction and NO bound computed/posted.
         // Short-circuit even before the scan of the variables (Step 1): this scan
         // and the incremental update of b_res/fp_running only exist
@@ -795,7 +795,7 @@ public:
         // full reconstruction of b_adj/fp from data->b/data->c at each
         // node (cost O(N·m·n) previously, summed over ALL of fixed_one) by a
         // cost O(N·m·|delta|) — b_res/fixed_mask are cloned from one node to the next
-        // like lambda_sld, so they already carry the state of the parent.
+        // like lambda_ld, so they already carry the state of the parent.
         //
         // x_mask is only used by the GNN mode (0=fixed_0, 1=fixed_1, 2=free, on
         // the COMPLETE instance) — negligible O(n) cost, it is always built
@@ -842,7 +842,7 @@ public:
 
         // ── GNN / GNN_ROOT mode: one-shot bound, BEFORE building the
         // reduced subproblem (Step 3) — the latter is only used by the
-        // SLD modes; building it here anyway would waste
+        // LD modes; building it here anyway would waste
         // O(N·m·n_free) per node for nothing. A single inference
         // (data->gnn_client), no warm start nor
         // iterative refinement: the predicted bound is posted as
@@ -898,7 +898,7 @@ public:
             // x_mask (redundant O(N·m·|F1|) cost,
             // growing with depth, which explained why the cost
             // per node of the GNN mode did not decrease with depth,
-            // unlike SLD).
+            // unlike LD).
             double ub_relative = data->gnn_client->query(x_mask, b_res, fp, /*depth=*/depth, timing);
             double ub = fp + ub_relative;
 
@@ -949,13 +949,13 @@ public:
             return posted;
         }
 
-        // Step 3: build the reduced subproblem (floating point, for SLD).
+        // Step 3: build the reduced subproblem (floating point, for LD).
         // Timer started HERE (before the O(N·m·n_free) reconstruction of A_free/b_adj),
-        // not only around solve_sld: this reconstruction is a
+        // not only around solve_ld: this reconstruction is a
         // cost of the bound computation (the equivalent exists on the GNN side, in build_graph,
         // and IS counted in t_gnn_graph_build_s) — the old
         // placement of the timer (right before step 4) wrongly counted it in
-        // t_bab_pure_s, artificially inflating the "pure B&B" of SLD with
+        // t_bab_pure_s, artificially inflating the "pure B&B" of LD with
         // respect to the GNN mode.
         using Clock = std::chrono::steady_clock;
         auto t_bound_start = Clock::now();
@@ -966,7 +966,7 @@ public:
 
         // Submatrix A restricted to the free variables — still O(N·m·n_free):
         // not handled by the incremental update (would require passing an indexed
-        // access to solve_sld rather than a pre-packed array;
+        // access to solve_ld rather than a pre-packed array;
         // left for a separate change if the gain below is not enough).
         Vec3d A_free(N, Vec2d(m, Vec1d(n_free, 0.0)));
         for (int i = 0; i < N; ++i)
@@ -1002,17 +1002,17 @@ public:
         double ub;  // upper bound returned by the chosen Lagrangian solver
 
         {
-            // ── SLD mode (the only one reaching this point): exact ζᵢ (multidimensional B&B), λ ∈ R^{N×n}
+            // ── LD mode (the only one reaching this point): exact ζᵢ (multidimensional B&B), λ ∈ R^{N×n}
             Vec2d lambda_init(N, Vec1d(n_free, 0.0));
             if (!is_first)
                 for (int i = 0; i < N; ++i)
                     for (int kf = 0; kf < n_free; ++kf)
-                        lambda_init[i][kf] = lambda_sld[i][free_vars[kf]];
+                        lambda_init[i][kf] = lambda_ld[i][free_vars[kf]];
 
             // Choice of the ζ_i method, see the doc of MKPSharedData::use_surrogate_zeta.
-            // solve_sld() dispatches through SLDProblem& (virtual): polymorphism
+            // solve_ld() dispatches through LDProblem& (virtual): polymorphism
             // required to choose the concrete type at run time without duplicating
-            // the solve_sld call below.
+            // the solve_ld call below.
             std::unique_ptr<MKPProblem> prob_ptr = data->use_surrogate_zeta
                 ? std::unique_ptr<MKPProblem>(std::make_unique<MKPProblemBnBSurrogate>(
                       c_free, data->p, A_free, b_adj, data->epsilon))
@@ -1028,16 +1028,16 @@ public:
             // target_relative: see the doc of MKPSharedData::gnn_compare_bound —
             // only at the root (is_first), converted from the absolute
             // scale (fp + L1) to the relative scale (L1 alone) expected
-            // by solve_sld. Disabled (1e18) at the following nodes.
+            // by solve_ld. Disabled (1e18) at the following nodes.
             double target_relative = is_first ? (data->gnn_compare_bound - fp) : 1e18;
-            SLDResult res = solve_sld(*prob_ptr, T_iters, is_first ? 1 : 0, false, -1.0,
+            LDResult res = solve_ld(*prob_ptr, T_iters, is_first ? 1 : 0, false, -1.0,
                                         node_tol, data->tol_window, -1e18,
                                         lambda_init, -1.0, 50, target_relative);
 
             for (int i = 0; i < N; ++i)
                 for (int kf = 0; kf < n_free; ++kf)
-                    lambda_sld[i][free_vars[kf]] = res.lambda_star[i][kf];
-            ub = fp + res.SLD_star;
+                    lambda_ld[i][free_vars[kf]] = res.lambda_star[i][kf];
+            ub = fp + res.LD_star;
 
             // Opt-in trace (ROOT_SUBGRAD_TRACE=1): best_upper(t) = fp + min
             // of the L1 seen up to iteration t — same quantity as
@@ -1106,7 +1106,7 @@ std::pair<double, std::vector<int8_t>> greedy_mkp(
     double epsilon);
 
 // ═════════════════════════════════════════════════════════════════════════════
-// solve_gecode_sld_mkp — public entry point
+// solve_gecode_ld_mkp — public entry point
 // ═════════════════════════════════════════════════════════════════════════════
 //
 // Builds MKPSharedData, creates the root space, runs the search engine
@@ -1117,7 +1117,7 @@ std::pair<double, std::vector<int8_t>> greedy_mkp(
 //   epsilon   : risk level ε ∈ (0,1)
 //   c, p, A, b : problem data (float)
 //   time_lim  : time limit in seconds (-1 = unlimited)
-//   T_node    : SLD subgradient iterations per node (default 30)
+//   T_node    : LD subgradient iterations per node (default 30)
 
 // gnn_checkpoint_path: required if bound_mode == BoundMode::GNN (path to the
 //   .pt) — throws std::invalid_argument if empty in this mode.
@@ -1134,17 +1134,17 @@ std::pair<double, std::vector<int8_t>> greedy_mkp(
 // gnn_max_depth_frac: symmetric of gnn_min_depth_frac — skips the GNN call
 //   as soon as depth/n > gnn_max_depth_frac (see the doc of
 //   MKPSharedData::gnn_max_depth_frac). Default 1.0 = never skipped.
-// use_surrogate_zeta: SLD mode only — see the doc of
+// use_surrogate_zeta: LD mode only — see the doc of
 //   MKPSharedData::use_surrogate_zeta. Default false = historical behavior
 //   (MKPProblemBnB).
-GecodeSLDResult solve_gecode_bab_mkp(
+GecodeLDResult solve_gecode_bab_mkp(
     int n, int m, int N, double epsilon,
     const Vec1d& c, const Vec1d& p,
     const Vec3d& A, const Vec2d& b,
     double    time_lim      = 300.0,
     int       T_root        = 200,
     int       T_node        = 30,
-    BoundMode bound_mode    = BoundMode::SLD,
+    BoundMode bound_mode    = BoundMode::LD,
     bool      patience_mode = false,
     double    patience_tol  = 0.1,
     std::string gnn_checkpoint_path = "",

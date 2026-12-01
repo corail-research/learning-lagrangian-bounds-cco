@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-train_scaled_sd_edit.py — Training of the SLD GNN (sd_edit graph) on ~10 000
+train_scaled_sd_edit.py — Training of the LD GNN (sd_edit graph) on ~10 000
 diversified graphs (n=10/20, N=20/50/100, data/train_base_s10).
 
-Model, bound and check: train_SLD_sd_edit.py. This script handles
+Model, bound and check: train_LD_sd_edit.py. This script handles
 data loading, stratified selection, the train/test split by
 instance, the supervised warm-up on the roots, the training loop,
 evaluation and restart from the last checkpoint.
 
 Usage:
     python gnn/mkp/train_scaled_sd_edit.py --data_dir data --out_dir <folder>
-    sbatch gnn/mkp/run_train_sld.sh
+    sbatch gnn/mkp/run_train_ld.sh
 """
 
 from __future__ import annotations
@@ -33,9 +33,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT  = SCRIPT_DIR.parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from gnn.mkp.train_SLD_sd_edit import (
+from gnn.mkp.train_LD_sd_edit import (
     load_instances, LazyGraphDataset, EagerGraphDataset,
-    GNN, lagrangian_sld, verify_sld,
+    GNN, lagrangian_ld, verify_ld,
 )
 from torch_geometric.loader import DataLoader
 
@@ -196,7 +196,7 @@ def discover_pairs(
 
 def _parse_full_node_record(line: str, inst: dict) -> dict | None:
     """Full parsing of a nodes_*.txt line (formats B and C, see load_raw_nodes
-    in train_SLD_sd_edit.py — logic deliberately duplicated here so as not
+    in train_LD_sd_edit.py — logic deliberately duplicated here so as not
     to touch that module, shared by the other diagnostic scripts)."""
     vals = [float(x) for x in line.split(",")]
     inst_id   = int(vals[0])
@@ -499,7 +499,7 @@ def warmup_on_roots(
     lam_targets = []
     for g in graphs:
         g.cpu()  # in place in PyG
-        _, lam_star = verify_sld(g, T=args.warmup_T, return_lam=True)
+        _, lam_star = verify_ld(g, T=args.warmup_T, return_lam=True)
         lam_targets.append(
             torch.tensor(lam_star.astype(np.float32).flatten(),
                          dtype=torch.float32, device=device))
@@ -531,7 +531,7 @@ def warmup_on_roots(
         if ep % max(1, args.n_warmup // 10) == 0 or ep == args.n_warmup:
             model.eval()
             with torch.no_grad():
-                l1_vals = [lagrangian_sld(model(g), g).item() / max(float(g.c_scale), 1.0)
+                l1_vals = [lagrangian_ld(model(g), g).item() / max(float(g.c_scale), 1.0)
                            for g in graphs]
             model.train()
             print(f"[warmup] ep {ep:4d}/{args.n_warmup}  mse={mse_sum/n_wm:.6f}  "
@@ -546,7 +546,7 @@ def warmup_on_roots(
 
 def compute_l1_zero(graphs: list, device: torch.device) -> np.ndarray:
     with torch.no_grad():
-        return np.array([lagrangian_sld(torch.zeros(g.N_z * g.n_g, device=device), g).item()
+        return np.array([lagrangian_ld(torch.zeros(g.N_z * g.n_g, device=device), g).item()
                          for g in graphs])
 
 
@@ -559,7 +559,7 @@ def eval_epoch(graphs, l1_zeros, model, device, center_lam=False):
             lam    = model(g)
             if center_lam:
                 lam = _apply_center(lam, int(g.N_z), int(g.n_g))
-            l1_gnn = lagrangian_sld(lam, g).item()
+            l1_gnn = lagrangian_ld(lam, g).item()
             lam_2d = lam.view(int(g.N_z), int(g.n_g))
             l1_vals.append(l1_gnn)
             t2_vals.append(lam_2d.std(dim=0).mean().item())
@@ -580,7 +580,7 @@ def eval_loss_epoch(graphs, model, device, center_lam=False):
             if center_lam:
                 lam = _apply_center(lam, int(g.N_z), int(g.n_g))
             c_scale = max(float(g.c_scale), 1.0)
-            total += lagrangian_sld(lam, g).item() / c_scale
+            total += lagrangian_ld(lam, g).item() / c_scale
     model.train()
     return total / max(len(graphs), 1)
 
@@ -594,7 +594,7 @@ def eval_by_n(graphs, l1_zeros, model, device, center_lam=False):
             lam    = model(g)
             if center_lam:
                 lam = _apply_center(lam, int(g.N_z), int(g.n_g))
-            l1_gnn = lagrangian_sld(lam, g).item()
+            l1_gnn = lagrangian_ld(lam, g).item()
             by_n.setdefault(n_key, {"l1": [], "better": []})
             by_n[n_key]["l1"].append(l1_gnn)
             by_n[n_key]["better"].append(int(l1_gnn < l0))
@@ -616,7 +616,7 @@ def eval_by_depth(graphs, l1_zeros, model, device, center_lam=False):
             lam    = model(g)
             if center_lam:
                 lam = _apply_center(lam, int(g.N_z), int(g.n_g))
-            l1_gnn = lagrangian_sld(lam, g).item()
+            l1_gnn = lagrangian_ld(lam, g).item()
             by_d.setdefault(d_key, {"l1": [], "better": []})
             by_d[d_key]["l1"].append(l1_gnn)
             by_d[d_key]["better"].append(int(l1_gnn < l0))
@@ -746,7 +746,7 @@ def main() -> None:
 
     log(f"Précalcul baseline sous-gradient eval (T={args.eval_sg_T}, {len(eval_graphs)} graphes) ...")
     t0_sg = time.time()
-    l1_sg_eval = np.array([verify_sld(g.cpu(), T=args.eval_sg_T) for g in eval_graphs])
+    l1_sg_eval = np.array([verify_ld(g.cpu(), T=args.eval_sg_T) for g in eval_graphs])
     for g in eval_graphs:
         g.to(device)
     log(f"  fait en {time.time()-t0_sg:.1f}s  mean L1_sg(T={args.eval_sg_T}) = {np.mean(l1_sg_eval):.2f}")
@@ -906,7 +906,7 @@ def main() -> None:
             else:
                 w = 1.0
 
-            l1_raw = lagrangian_sld(lam, g)
+            l1_raw = lagrangian_ld(lam, g)
             epoch_l1_train += l1_raw.detach().item()
             loss = (l1_raw / c_scale
                     + args.alpha_l2 * (lam ** 2).mean()) * w
@@ -1038,7 +1038,7 @@ def main() -> None:
             if (int(g.n_orig.item()) if hasattr(g, "n_orig") else 0) <= args.quality_max_n
         ]
         if quality_eligible:
-            log(f"[quality] verify_sld (T={args.quality_T}) "
+            log(f"[quality] verify_ld (T={args.quality_T}) "
                 f"sur {len(quality_eligible)} graphes eval (n≤{args.quality_max_n}) ...")
             t0 = time.time()
             q_subgrad, q_gnn, q_n = [], [], []
@@ -1046,13 +1046,13 @@ def main() -> None:
             dev = next(model.parameters()).device
             for j, (g, n_val) in enumerate(quality_eligible):
                 g_cpu = g.cpu()
-                sg = verify_sld(g_cpu, T=args.quality_T)
+                sg = verify_ld(g_cpu, T=args.quality_T)
                 g_dev = g.to(dev)
                 with torch.no_grad():
                     lam_q = model(g_dev)
                     if args.center_lam:
                         lam_q = _apply_center(lam_q, int(g_dev.N_z), int(g_dev.n_g))
-                    gnn_l1 = lagrangian_sld(lam_q, g_dev).item()
+                    gnn_l1 = lagrangian_ld(lam_q, g_dev).item()
                 q_subgrad.append(sg)
                 q_gnn.append(gnn_l1)
                 q_n.append(n_val)

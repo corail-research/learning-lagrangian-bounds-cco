@@ -72,7 +72,7 @@ std::pair<double, std::vector<int8_t>> greedy_mkp(
     return {val, x};
 }
 
-GecodeSLDResult solve_gecode_bab_mkp(
+GecodeLDResult solve_gecode_bab_mkp(
     int n, int m, int N, double epsilon,
     const Vec1d& c, const Vec1d& p,
     const Vec3d& A, const Vec2d& b,
@@ -99,7 +99,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
     // ── 1. Greedy solution — initial incumbent ────────────────────────────────
     // A feasible solution is computed before launching Gecode.
     // Its value is posted as the constraint obj >= greedy_int in the constructor
-    // of MKPSpaceSLD, which eliminates suboptimal branches from the start.
+    // of MKPSpaceLD, which eliminates suboptimal branches from the start.
     auto [greedy_val, greedy_x] = greedy_mkp(c, p, A, b, epsilon);
     int greedy_int = static_cast<int>(std::floor(greedy_val * MKPSharedData::SCALE));
 
@@ -127,7 +127,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
     // Decouples more() from BoundBrancher::commit():
     // the DFS loop below explicitly calls more() AFTER a first
     // status() of pure CP propagation, so that the cost of the bound
-    // (SLD/GNN) is only paid on the nodes that CP alone has not already killed.
+    // (LD/GNN) is only paid on the nodes that CP alone has not already killed.
     shared.defer_bound_to_driver = true;
 
     // ── 2bis. GNN modes: native backend (in-process LibTorch, TorchScript) ─────
@@ -200,7 +200,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
         return std::chrono::duration<double>(Clock::now() - t0).count() < time_lim;
     };
 
-    using NodeTup = std::tuple<double, int, MKPSpaceSLD*>;  // (ub, depth, space)
+    using NodeTup = std::tuple<double, int, MKPSpaceLD*>;  // (ub, depth, space)
     std::vector<NodeTup> open;  // pile DFS (LIFO)
 
     int64_t nodes          = 0;
@@ -208,11 +208,11 @@ GecodeSLDResult solve_gecode_bab_mkp(
     int64_t max_depth      = 0;
     int64_t incumbent_impr = 0;
     double  best_val       = greedy_val;
-    MKPSpaceSLD* best     = nullptr;
+    MKPSpaceLD* best     = nullptr;
 
     // Initialize the root
     {
-        MKPSpaceSLD* root = new MKPSpaceSLD(&shared);
+        MKPSpaceLD* root = new MKPSpaceLD(&shared);
         SpaceStatus rst = root->status();
         if (rst == SS_BRANCH) {
             double rub = root->obj.max() / (double)MKPSharedData::SCALE;
@@ -252,7 +252,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
         const Gecode::Choice* c = space->choice();
 
         for (int a = 0; a < 2; ++a) {
-            MKPSpaceSLD* child = static_cast<MKPSpaceSLD*>(space->clone());
+            MKPSpaceLD* child = static_cast<MKPSpaceLD*>(space->clone());
             child->commit(*c, a);                // fixation seule (defer_bound_to_driver=true,
                                                    // see BoundBrancher::commit()) — more() is
                                                    // NOT called here
@@ -261,7 +261,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
 
             if (cst == SS_FAILED) { ++fails; delete child; continue; }
 
-            // Bound (SLD/GNN) computed only AFTER the
+            // Bound (LD/GNN) computed only AFTER the
             // native CP propagation had its chance to kill the node
             // for free: in the old
             // order (bound posted from commit(), before any status()), the
@@ -308,7 +308,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
     double elapsed = std::chrono::duration<double>(Clock::now() - t0).count();
 
     // ── 7. Construction of the result ─────────────────────────────────────────
-    GecodeSLDResult res;
+    GecodeLDResult res;
     res.greedy_value     = greedy_val;
     res.best_open_ub     = shared.best_open_ub;
     res.solve_time_s     = elapsed;

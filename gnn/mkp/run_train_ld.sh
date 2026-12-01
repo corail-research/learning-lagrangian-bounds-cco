@@ -1,5 +1,5 @@
 #!/bin/bash
-# gnn/mkp/run_train_sld.sh — Training of the SLD GNN (sd_edit graph) on
+# gnn/mkp/run_train_ld.sh — Training of the LD GNN (sd_edit graph) on
 # ~10 000 graphs n=10/20, N=20/50/100 (data/train_base_s10, see collect/mkp/run_collect_mkp.sh).
 # Default values = settings of the model of the paper
 # (models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt).
@@ -8,9 +8,9 @@
 # Written for Rorqual (per-core SLURM requests, --gres=gpu:h100:1), where the model of the paper
 # was trained; on Trillium, use --gpus-per-node=1.
 # Submit from the repository root (adapt --account to the cluster):
-#   sbatch gnn/mkp/run_train_sld.sh
+#   sbatch gnn/mkp/run_train_ld.sh
 # Override parameters:
-#   sbatch --export=ALL,N_EPOCHS=200,DEPTH_W0=2.0 gnn/mkp/run_train_sld.sh
+#   sbatch --export=ALL,N_EPOCHS=200,DEPTH_W0=2.0 gnn/mkp/run_train_ld.sh
 
 # ── Ressources SLURM ──────────────────────────────────────────────────────────
 #SBATCH --account=def-qcappart
@@ -41,7 +41,7 @@ RESERVOIR_K="${RESERVOIR_K:-2}"
 N_SCENS="${N_SCENS:-20 50 100}"
 N_LIST="${N_LIST:-10 20}"
 
-# Architecture (head h_item_k+h_scen_i+g_pool, see train_SLD_sd_edit.py::GNN)
+# Architecture (head h_item_k+h_scen_i+g_pool, see train_LD_sd_edit.py::GNN)
 USE_MAX_POOL="${USE_MAX_POOL:-1}"
 # LR scheduler:
 #   LR_WARMUP_EP>0  → LinearWarmup+CosineDecay (recommended, no restarts)

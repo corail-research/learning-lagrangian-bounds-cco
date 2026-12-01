@@ -14,7 +14,7 @@ File format (written by solver_bab/ccpo/collect_gecode_ccpo.hpp):
     instance_id,depth,curr_cost,q_mask[0..n-1]   (-1 = free, otherwise fixed value)
 
 reconstruct_residual_instance() MUST stay exactly in sync with the
-computation done by CCPOSpaceSLD::more() (gecode_bab_ccpo.hpp), including the
+computation done by CCPOSpaceLD::more() (gecode_bab_ccpo.hpp), including the
 fixed×free cross-term correction -- otherwise the training
 examples would be inconsistent with what the solver actually evaluates
 in C++ at inference. Any change to more() must be carried over here.
@@ -130,7 +130,7 @@ def reconstruct_residual_instance(
     c_scale: float, sigma_scale: float,
 ) -> CCPOResidualInstance | None:
     """Rebuilds the residual subproblem EXACTLY as
-    CCPOSpaceSLD::more() (gecode_bab_ccpo.hpp), cross-term correction
+    CCPOSpaceLD::more() (gecode_bab_ccpo.hpp), cross-term correction
     included. Returns None if the node is a leaf (no free variable)
     -- nothing to predict, not a useful training example.
 

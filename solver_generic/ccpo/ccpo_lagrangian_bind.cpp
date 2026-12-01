@@ -7,7 +7,7 @@
  * Compilation: CMake target ccpo_lagrangian (solver_generic/CMakeLists.txt), with OpenMP
  * (evaluate_ccpo_lagrangian_omp_c).
  *
- * This binding exposes evaluate_ccpo_lagrangian (ccpo_sld.hpp): L(λ) and its
+ * This binding exposes evaluate_ccpo_lagrangian (ccpo_ld.hpp): L(λ) and its
  * subgradient for a GIVEN λ, valid for ANY λ (weak
  * duality) -- this is the building block for training a GNN (see
  * train_ccpo_gnn.py): the PyTorch forward calls this
@@ -15,7 +15,7 @@
  * theorem, no differentiation of the combinatorial code itself).
  */
 
-#include "ccpo_sld.hpp"
+#include "ccpo_ld.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -65,14 +65,14 @@ void ccpo_omp_diag() {
  *   cost_base            : (n,) float64            -- base cost, WITHOUT λ
  *   Sigma                : (N, n, n) float64        -- dense covariance per scenario
  *   B_vec                : (N,) float64             -- residual risk budget per scenario
- *   infeasible_scenario  : (N,) uint8 (0/1)         -- presolve (see ccpo_sld.hpp)
+ *   infeasible_scenario  : (N,) uint8 (0/1)         -- presolve (see ccpo_ld.hpp)
  *   lambda               : (N, n) float64           -- multipliers (input)
  *   order                : (n,) int32               -- branching order for zeta_solve
  *                           (precomputed by the caller -- only depends on
  *                           cost_base, avoids sorting it again at each call
  *                           in a training loop)
  *   R_ext                : (N, n) float64            -- external linear correction per
- *                           scenario (fixed×free cross term, see ccpo_sld.hpp
+ *                           scenario (fixed×free cross term, see ccpo_ld.hpp
  *                           "FIX -- cross term") -- (N,n) zeros for a
  *                           ROOT subproblem (no variable fixed by
  *                           the enclosing tree).
@@ -81,7 +81,7 @@ void ccpo_omp_diag() {
  *   subgrad_out : (N, n) float64, pre-allocated by the caller -- ∂L/∂λ_j[i]
  *   L_out       : (1,) float64 -- L(λ). NaN if feasible_out=0.
  *   feasible_out: (1,) uint8 -- 0 iff the subproblem is proven infeasible
- *                 (see SLDResult::feasible / LagrangianEval::feasible);
+ *                 (see LDResult::feasible / LagrangianEval::feasible);
  *                 in that case subgrad_out is NOT written -- the Python
  *                 caller must check this flag before using subgrad_out.
  */
@@ -136,21 +136,21 @@ void evaluate_ccpo_lagrangian_c(
 }
 
 /*
- * solve_ccpo_sld_c — full SLD subgradient (T iterations), to compute
+ * solve_ccpo_ld_c — full LD subgradient (T iterations), to compute
  * the λ* targets of the supervised warm-up (on the pattern of
- * warmup_on_roots in train_scaled_sd_edit.py on the MKP side: verify_sld(g,T) there
+ * warmup_on_roots in train_scaled_sd_edit.py on the MKP side: verify_ld(g,T) there
  * computes a reference λ* by subgradient BEFORE training on the
  * Lagrangian loss itself).
  *
  * Same input parameters as evaluate_ccpo_lagrangian_c, plus T (number
- * of iterations), rel_tol/tol_window (same defaults as solve_ccpo_sld) and
+ * of iterations), rel_tol/tol_window (same defaults as solve_ccpo_ld) and
  * lambda_init (N,n) -- 0 for a cold start. Output: lambda_star (N,n),
  * L_star (1,), feasible_out (1,).
  */
 /*
  * evaluate_ccpo_lagrangian_omp_c — IDENTICAL to evaluate_ccpo_lagrangian_c
  * (same parameters, same contract), but calls evaluate_ccpo_lagrangian_omp
- * (scenario loop parallelized with OpenMP, see ccpo_sld.hpp) -- to test
+ * (scenario loop parallelized with OpenMP, see ccpo_ld.hpp) -- to test
  * correctness (bit-for-bit comparison of the result with the sequential version)
  * and the time gain.
  */
@@ -210,7 +210,7 @@ void evaluate_ccpo_lagrangian_omp_c(
  * tests the hypothesis "cost dominated by a few 'hard' scenarios (stragglers),
  * not uniform over the N scenarios". Same parameters as
  * evaluate_ccpo_lagrangian_c, output: t_ms_out (N,) -- 0.0 if
- * infeasible_scenario[j] (zeta_solve never called on it, see ccpo_sld.hpp).
+ * infeasible_scenario[j] (zeta_solve never called on it, see ccpo_ld.hpp).
  */
 void ccpo_zeta_timing_diag_c(
     int n, int N, int k, int Q, int L, int U,
@@ -477,7 +477,7 @@ void ccpo_zeta_branch_diag_c(
     }
 }
 
-/* ccpo_zeta_set_config_c / ccpo_zeta_get_config_c — settings of zeta_solve from Python (tests, see ccpo_sld.hpp).
+/* ccpo_zeta_set_config_c / ccpo_zeta_get_config_c — settings of zeta_solve from Python (tests, see ccpo_ld.hpp).
  * To be called outside a parallel section. */
 void ccpo_zeta_set_config_c(int warm_mode, int branching)
 {
@@ -497,7 +497,7 @@ void ccpo_zeta_get_config_c(int* warm_mode, int* branching)
     *branching = ccpo_zeta_config().branching;
 }
 
-void solve_ccpo_sld_c(
+void solve_ccpo_ld_c(
     int n, int N, int k, int Q, int L, int U, int min_feas,
     const double* cost_base,
     const double* Sigma,
@@ -534,7 +534,7 @@ void solve_ccpo_sld_c(
     for (int j = 0; j < N; ++j)
         std::memcpy(lambda_v[j].data(), lambda_init + static_cast<size_t>(j) * n, sizeof(double) * n);
 
-    SLDResult res = solve_ccpo_sld(
+    LDResult res = solve_ccpo_ld(
         n, N, k, Q, L, U, cost_base_v, Sigma_v, B_vec_v, min_feas, infeasible_v,
         T, lambda_v, R_ext_v, rel_tol, tol_window);
 

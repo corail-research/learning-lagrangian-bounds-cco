@@ -1,6 +1,6 @@
 """
 presolve_box_exact.py — prototype of an EXACT and CERTIFIED replacement of
-presolve_min_variance_box (solver_bab/ccpo/ccpo_sld.hpp).
+presolve_min_variance_box (solver_bab/ccpo/ccpo_ld.hpp).
 
 Problem («box» relaxation of one scenario):
     v* = min q'Σq   s.t.  Σ_i q_i = Q,  0 <= q_i <= U          (Σ symmetric positive definite)

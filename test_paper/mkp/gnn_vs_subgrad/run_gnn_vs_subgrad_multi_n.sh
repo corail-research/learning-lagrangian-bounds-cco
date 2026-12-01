@@ -9,7 +9,7 @@
 #       it stops as soon as best_upper goes below the GNN bound, t* = iterations run.
 # On n = 15, this method gives back the t* obtained from the full trace.
 #
-# 90 configurations (SLD bound): n ∈ {20, 25, 30} × N ∈ {100, 500, 1000} × seeds 43..52.
+# 90 configurations (LD bound): n ∈ {20, 25, 30} × N ∈ {100, 500, 1000} × seeds 43..52.
 # Indexing (i = TASK - 1): n = [20, 25, 30][i / 30]; N = [100, 500, 1000][(i % 30) / 10];
 # seed = 43 + i % 10.
 #

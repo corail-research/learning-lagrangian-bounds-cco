@@ -5,7 +5,7 @@ Wraps evaluate_ccpo_lagrangian_c (solver_bab/ccpo/ccpo_lagrangian_bind.cpp,
 compiled to a .so, called through ctypes -- same pattern as gnn/bnb_solver.cpp on the
 MKP side) through the envelope theorem: forward = C++ call (computes L(λ) AND the
 exact subgradient in a single pass -- see evaluate_ccpo_lagrangian in
-ccpo_sld.hpp); backward = returns this subgradient directly (no
+ccpo_ld.hpp); backward = returns this subgradient directly (no
 automatic differentiation through theta_solve/zeta_solve, both
 non-differentiable combinatorial code).
 
@@ -151,7 +151,7 @@ def ccpo_omp_set_num_threads(n: int) -> None:
     OMP_NUM_THREADS for ccpo_lagrangian.so too (see the comment on ccpo_lagrangian_bind.cpp::ccpo_omp_set_num_threads)."""
     _LIB.ccpo_omp_set_num_threads(int(n))
 
-_LIB.solve_ccpo_sld_c.argtypes = [
+_LIB.solve_ccpo_ld_c.argtypes = [
     ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
     ctypes.POINTER(ctypes.c_double),  # cost_base
     ctypes.POINTER(ctypes.c_double),  # Sigma
@@ -166,7 +166,7 @@ _LIB.solve_ccpo_sld_c.argtypes = [
     ctypes.POINTER(ctypes.c_double),  # L_out
     ctypes.POINTER(ctypes.c_uint8),   # feasible_out
 ]
-_LIB.solve_ccpo_sld_c.restype = None
+_LIB.solve_ccpo_ld_c.restype = None
 
 
 def _dptr(a: np.ndarray):
@@ -193,7 +193,7 @@ def evaluate_ccpo_lagrangian_raw(
     Direct call (numpy in, numpy out) -- no torch here, see CCPOLagrangian for autograd use.
 
     R_ext: (N,n) -- external linear correction per scenario (fixed×free
-    cross term, see ccpo_sld.hpp "FIX -- cross term"). None or omitted =
+    cross term, see ccpo_ld.hpp "FIX -- cross term"). None or omitted =
     zeros, valid ONLY for a ROOT subproblem (no variable
     fixed by the enclosing tree) -- for an actual residual node, the caller
     MUST provide the R_ext computed on the C++ side (more()) or rebuilt
@@ -242,7 +242,7 @@ def evaluate_ccpo_lagrangian_omp_raw(
 ) -> tuple[float, np.ndarray, bool]:
     """IDENTICAL to evaluate_ccpo_lagrangian_raw (same contract), but calls
     evaluate_ccpo_lagrangian_omp_c (scenario loop parallelized with OpenMP, see
-    ccpo_sld.hpp) -- to test correctness (must return EXACTLY the
+    ccpo_ld.hpp) -- to test correctness (must return EXACTLY the
     same L/subgrad/feasible as the sequential version, no numerical
     tolerance expected since each scenario is independent) and the time
     gain."""
@@ -273,14 +273,14 @@ def evaluate_ccpo_lagrangian_omp_raw(
     return float(L_out[0]), subgrad_out, bool(feasible_out[0])
 
 
-def solve_ccpo_sld_raw(
+def solve_ccpo_ld_raw(
     n: int, N: int, k: int, Q: int, L: int, U: int, min_feas: int,
     cost_base: np.ndarray, Sigma: np.ndarray, B_vec: np.ndarray,
     infeasible_scenario: np.ndarray, R_ext: np.ndarray,
     T: int = 50, rel_tol: float = 1e-3, tol_window: int = 15,
     lambda_init: np.ndarray | None = None,
 ) -> tuple[np.ndarray, float, bool]:
-    """Full SLD subgradient (T iterations) -- computes the reference λ*,
+    """Full LD subgradient (T iterations) -- computes the reference λ*,
     used for the targets of the supervised warm-up (see
     warmup_on_roots on the MKP side). Returns (lambda_star (N,n), L_star, feasible)."""
     cost_base = np.ascontiguousarray(cost_base, dtype=np.float64)
@@ -296,7 +296,7 @@ def solve_ccpo_sld_raw(
     L_out = np.zeros(1, dtype=np.float64)
     feasible_out = np.zeros(1, dtype=np.uint8)
 
-    _LIB.solve_ccpo_sld_c(
+    _LIB.solve_ccpo_ld_c(
         n, N, k, Q, L, U, min_feas,
         _dptr(cost_base), _dptr(Sigma), _dptr(B_vec),
         infeasible_u8.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)),
@@ -317,12 +317,12 @@ class CCPOLagrangian(torch.autograd.Function):
     (together with L, in a single C++ pass) IS the exact gradient of L with
     respect to λ at fixed x* (the argmax/argmin of theta_solve/zeta_solve). No
     differentiation through these combinatorial routines is needed or
-    possible -- exactly the same principle as lagrangian_sld_cpp on the MKP side.
+    possible -- exactly the same principle as lagrangian_ld_cpp on the MKP side.
 
     If the subproblem is proven infeasible (feasible=False), returns
     L=NaN and a zero gradient -- the caller (training loop) must
     filter out these examples BEFORE the backward, not rely on this edge case
-    to propagate a useful signal (on SLDResult::feasible).
+    to propagate a useful signal (on LDResult::feasible).
     """
 
     @staticmethod
@@ -473,17 +473,17 @@ def ccpo_zeta_set_config2(warm_mode: int, branching: int, infeas_prune: int, inh
     _LIB.ccpo_zeta_set_config2_c(int(warm_mode), int(branching), int(infeas_prune), int(inherit_infeas))
 
 
-def solve_ccpo_sld_projected(
+def solve_ccpo_ld_projected(
     n: int, N: int, k: int, Q: int, L: int, U: int, min_feas: int,
     cost_base: np.ndarray, Sigma: np.ndarray, B_vec: np.ndarray,
     infeasible_scenario: np.ndarray, order: np.ndarray, R_ext: np.ndarray,
     mode: str, T: int = 50, rel_tol: float = 1e-3, tol_window: int = 15,
     omp_threads: int = 0,
 ) -> tuple[np.ndarray, float, bool, int]:
-    """SLD subgradient PROJECTED onto the family of λ that the GNN can produce
+    """LD subgradient PROJECTED onto the family of λ that the GNN can produce
     -- consistent warm-up targets.
 
-    Same scheme as solve_ccpo_sld (ccpo_sld.hpp): λ0=0, step 1/sqrt(it+1),
+    Same scheme as solve_ccpo_ld (ccpo_ld.hpp): λ0=0, step 1/sqrt(it+1),
     best λ kept, stop on the relative improvement of best_L over a
     window. Only difference: projection of the subgradient according to `mode`:
       "E0"  : presolve-infeasible rows frozen at 0 (uncentered GNN output);

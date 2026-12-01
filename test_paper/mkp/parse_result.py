@@ -5,8 +5,8 @@ parse_result.py — Extracts one CSV line of metrics from the output of a CC-MKP
 
 Modes:
   ref              Gecode B&B without Lagrangian bound
-  gnn_batched      SLD bound, λ predicted by the GNN (LD)
-  lambda0          SLD bound at λ = 0 (LD0; same output as gnn_batched)
+  gnn_batched      LD bound, λ predicted by the GNN (LD)
+  lambda0          LD bound at λ = 0 (LD0; same output as gnn_batched)
 
 Usage:
   python3 parse_result.py --header

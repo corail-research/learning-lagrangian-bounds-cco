@@ -1,12 +1,12 @@
 #pragma once
-#include "sld_base.hpp"
+#include "ld_base.hpp"
 
 /*
- * Generic body of the SLD algorithm by subgradient descent.
+ * Generic body of the LD algorithm by subgradient descent.
  *
  * Parameters
  * ----------
- * problem      : instance of SLDProblem (virtual dispatch)
+ * problem      : instance of LDProblem (virtual dispatch)
  * T            : maximum number of iterations
  * log_interval : recording frequency (0 = disabled)
  * verbose      : prints L1 every 50 steps
@@ -25,12 +25,12 @@
  *               an already known GNN bound without paying the iterations
  *               after the crossing (see gecode_bab.hpp::MKPSharedData::gnn_compare_bound
  *               — at n=25/30, the
- *               SLD/exact ζ subgradient becomes ~500x more expensive per
+ *               LD/exact ζ subgradient becomes ~500x more expensive per
  *               iteration than at n=15, so running until full convergence
  *               or up to T_root=3000 is impractical).
  */
-SLDResult solve_sld(
-    SLDProblem&    problem,
+LDResult solve_ld(
+    LDProblem&    problem,
     int             T            = 500,
     int             log_interval = 1,
     bool            verbose      = false,

@@ -31,8 +31,8 @@ DATASET="${INSTANCES_DIR:-$TD/instances}/instance_n15_m5_N100_seed43.txt"
 [[ -f "$DATASET" ]] || { echo "[ERREUR] instance introuvable : $DATASET (python3 test_paper/mkp/generate_test_instances.py)" >&2; exit 1; }
 OUT="$(mktemp -d)"
 echo "# logs : $OUT"
-CKPT_SLD="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"
-GNN_ARGS=(non 0.1 "$CKPT_SLD" "$DEVICE" python3 ipc sd_edit 0.0 0.0 1.0 64 1.0 surrogate 1 native)
+CKPT_LD="models/mkp/sld/ckpt_sdedit_scaled_n10_20_lr0.0003_bs32_h128_seed42_v1_sdedit_500ep_ep0500.pt"
+GNN_ARGS=(non 0.1 "$CKPT_LD" "$DEVICE" python3 ipc sd_edit 0.0 0.0 1.0 64 1.0 surrogate 1 native)
 
 "$BIN/bab_mkp_gecode" "$DATASET" 0.10 50 0 0 200 ref > "$OUT/ref.log" 2>&1
 "$BIN/bab_mkp_gecode" "$DATASET" 0.10 50 0 0 200 gnn_batched "${GNN_ARGS[@]}" > "$OUT/gnn.log" 2>&1

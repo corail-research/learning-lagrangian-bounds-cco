@@ -2,12 +2,12 @@
 /*
  * gecode_bab_gnn_batched.hpp — integrates
  * GNNSdEditNativeBatched into the actual B&B engine, by breaking the
- * commit()→more()→status() fusion of MKPSpaceSLD (gecode_bab.hpp) — here, commit()
+ * commit()→more()→status() fusion of MKPSpaceLD (gecode_bab.hpp) — here, commit()
  * just fixes the variable, NO bound computation. The computation is deferred,
  * grouped by bucket of n_g, and performed in
  * ONE SINGLE call GNNSdEditNativeBatched::query_batch() per bucket flush.
  *
- * New class MKPSpaceGNNBatched (NOT a reuse of MKPSpaceSLD).
+ * New class MKPSpaceGNNBatched (NOT a reuse of MKPSpaceLD).
  * b_res IS inherited incrementally (see
  * MKPSpaceGNNBatched::b_res/apply_item_fixed) — previously, the GNN mode
  * did not need it since GNNSdEditNativeBatched::query_batch()
@@ -35,7 +35,7 @@ class MKPSpaceGNNBatched : public IntMaximizeSpace {
 public:
     BoolVarArray x, z;
     IntVar       obj;
-    const MKPSharedData* data;   // read-only, not cloned (same pattern as MKPSpaceSLD)
+    const MKPSharedData* data;   // read-only, not cloned (same pattern as MKPSpaceLD)
 
     // Residual capacities, INHERITED from the parent at cloning (simple copy,
     // O(N*m)) then updated incrementally by apply_item_fixed()
@@ -114,7 +114,7 @@ public:
         }
     };
 
-    // ── Root constructor — IDENTICAL to the CP model of MKPSpaceSLD (channel,
+    // ── Root constructor — IDENTICAL to the CP model of MKPSpaceLD (channel,
     // reification z_i=1→A_i x≤b_i, chance constraint, objective, initial
     // incumbent) — see gecode_bab.hpp, just SimpleBrancher instead of
     // BoundBrancher. ─────────────────────────────────────────────────────────
@@ -213,7 +213,7 @@ public:
 // ═════════════════════════════════════════════════════════════════════════════
 // Result + entry point
 // ═════════════════════════════════════════════════════════════════════════════
-struct GNNBatchedBabResult : public GecodeSLDResult {
+struct GNNBatchedBabResult : public GecodeLDResult {
     int     K                         = 1;
     int64_t n_bucket_flushes          = 0;
     double  mean_bucket_fill_at_flush = 0.0;

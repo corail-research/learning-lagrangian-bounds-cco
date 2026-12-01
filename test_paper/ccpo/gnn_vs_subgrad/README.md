@@ -14,7 +14,7 @@ There are two phases, so that a GPU is held only while the forward passes run.
    `REPS` = 5 calls. λ is written to `$OUT/lambda/`.
 2. **Subgradient phase** (`run_subgrad_nodepack.sh`, CPU nodes, 8 instances × 24 physical cores per node).
    L(λ_GNN) is evaluated again on the subgradient's CPU; the bound must match phase 1. The subgradient then
-   starts cold (λ = 0, step 1/√(t+1), best iterate, the same as the solver's `solve_ccpo_sld`) and stops as soon
+   starts cold (λ = 0, step 1/√(t+1), best iterate, the same as the solver's `solve_ccpo_ld`) and stops as soon
    as its bound is at most L(λ_GNN). t* and its time are therefore measured, not extrapolated. Runs are capped
    at `T_MAX` = 1000 iterations or `TIME_LIM` = 3600 s; t* is censored beyond that.
 3. ζ uses the same settings as the campaign (`../campaign_config.env`: SCIP for residual problems with at least

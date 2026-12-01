@@ -19,14 +19,14 @@ Explicit correspondences with MKP (same concept names, adapted):
     problem strictly MORE severe than the uniform n_g assumed by the
     MKP pooling). batch_size=32 (logical accumulation).
   - Adam lr=3e-4, weight_decay=0            -> identical (values of
-    gnn/mkp/run_train_sld.sh, not the lr=3e-2 of a single-instance
+    gnn/mkp/run_train_ld.sh, not the lr=3e-2 of a single-instance
     tuning -- a different overfitting regime from actual training).
   - LinearWarmup(10)+CosineAnnealingLR(eta_min=1e-5) -> identical.
   - clip_grad_norm_(max_norm=0.5) PER EXAMPLE before accumulation -> identical
     (deliberate choice of MKP: clip-then-average, not average-then-clip).
   - warmup_on_roots (L2 regression towards the subgradient λ*, T=50,
-    n_warmup=10, warmup_lr=1e-3) -> identical, through solve_ccpo_sld_raw
-    (new binding ccpo_lagrangian_bind.cpp::solve_ccpo_sld_c, added
+    n_warmup=10, warmup_lr=1e-3) -> identical, through solve_ccpo_ld_raw
+    (new binding ccpo_lagrangian_bind.cpp::solve_ccpo_ld_c, added
     specifically for this step).
   - save_checkpoint (every epoch, keep_every=10, keep_ckpts=3)
     -> identical.
@@ -81,8 +81,8 @@ from ccpo_dataset import CCPOInstanceRecord, CCPONodeRecord, load_instances_ccpo
     reconstruct_residual_instance
 from ccpo_graph import build_graph
 from ccpo_gnn_model import CCPOGNN
-from ccpo_lagrangian_autograd import (ccpo_lagrangian, evaluate_ccpo_lagrangian_raw, solve_ccpo_sld_raw,
-                                      solve_ccpo_sld_projected)
+from ccpo_lagrangian_autograd import (ccpo_lagrangian, evaluate_ccpo_lagrangian_raw, solve_ccpo_ld_raw,
+                                      solve_ccpo_ld_projected)
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -675,7 +675,7 @@ def eval_metrics(model: CCPOGNN, cells, examples: list[Example], l0_map: dict,
 
 def resolve_warmup_target_mode(args) -> str:
     """Family of λ of the warm-up targets.
-      legacy : full subgradient on the N rows (solve_ccpo_sld C++),
+      legacy : full subgradient on the N rows (solve_ccpo_ld C++),
                truncated to the eligible rows -- historical, INCONSISTENT with what
                the GNN can produce (infeasible rows at 0);
       E0     : projected subgradient, infeasible rows frozen at 0;
@@ -754,13 +754,13 @@ def warmup_on_roots(model: CCPOGNN, cells, train_examples: list[Example], args,
                 pending.append((ex, graph, ri, key, infeasible_u8, cache[key], None))
             elif mode == "legacy":
                 fut = pool.submit(
-                    solve_ccpo_sld_raw, ri.n_free, ri.N, ri.k_res, ri.Q_res, ri.L, ri.U, inst.min_feas,
+                    solve_ccpo_ld_raw, ri.n_free, ri.N, ri.k_res, ri.Q_res, ri.L, ri.U, inst.min_feas,
                     ri.cost_free, ri.Sigma_free, ri.B_res, infeasible_u8, ri.R_ext,
                     args.warmup_t, 1e-3, 15)
                 pending.append((ex, graph, ri, key, infeasible_u8, None, fut))
             else:
                 fut = pool.submit(
-                    solve_ccpo_sld_projected, ri.n_free, ri.N, ri.k_res, ri.Q_res, ri.L, ri.U,
+                    solve_ccpo_ld_projected, ri.n_free, ri.N, ri.k_res, ri.Q_res, ri.L, ri.U,
                     inst.min_feas, ri.cost_free, ri.Sigma_free, ri.B_res, infeasible_u8, order,
                     ri.R_ext, mode, args.warmup_t, 1e-3, 15, EVAL_OMP)
                 pending.append((ex, graph, ri, key, infeasible_u8, None, fut))

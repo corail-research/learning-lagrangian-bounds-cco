@@ -25,7 +25,7 @@ public:
     // compute L1(λ)) through MkpBnBSurr (aggregated bound, bnb_solver.cpp)
     // instead of MkpBnB (min of m separate relaxations, historical). Same exact
     // ζ_i value in both cases — validated ×2.25 faster in the equivalent sequential
-    // SLD B&B (gecode_bab.hpp). Default false = historical behavior
+    // LD B&B (gecode_bab.hpp). Default false = historical behavior
     // unchanged.
     GNNSdEditNativeBatched(const std::string& checkpoint_path, const std::string& device,
                            int n, int m, int N, double epsilon,

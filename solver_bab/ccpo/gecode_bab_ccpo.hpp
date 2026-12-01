@@ -1,12 +1,12 @@
 #pragma once
 /*
- * gecode_bab_ccpo.hpp — Gecode B&B for CCPO, REF and SLD modes.
+ * gecode_bab_ccpo.hpp — Gecode B&B for CCPO, REF and LD modes.
  *
  * Cloned from solver_bab/mkp/gecode_bab.hpp -- same general principle
  * (immutable SharedData shared between clones + Space + BoundBrancher + manual
  * DFS engine in gecode_bab_ccpo.cpp), names aligned with the original as far
  * as the difference in problems allows: CCPOSharedData ~ MKPSharedData,
- * CCPOSpaceSLD ~ MKPSpaceSLD, BoundBrancher ~ BoundBrancher, lambda_sld/
+ * CCPOSpaceLD ~ MKPSpaceLD, BoundBrancher ~ BoundBrancher, lambda_ld/
  * lambda_warmed/fp_running/fixed_mask ~ identical.
  *
  * ═══════════════════════════════════════════════════════════════════════════
@@ -25,34 +25,34 @@
  *    (Σ_k A_i[j][k]x_k≤b_i[j], m constraints/scenario) vs ONE-DIMENSIONAL
  *    QUADRATIC for CCPO (q'Σ_j q≤B, a single one/scenario). Hence:
  *      - the CP encoding: shared product terms p_ik=q_i·q_k (see the docstring
- *        of CCPOSpaceSLD below), absent from MKP;
+ *        of CCPOSpaceLD below), absent from MKP;
  *      - the ζ_j subproblem: for MKP, a LINEAR 0/1 knapsack -> B&B with
  *        an LP bound per dimension (Dantzig, MKPProblemBnB), fast. For CCPO,
  *        linear max under a QUADRATIC constraint -> no direct equivalent;
- *        solved exactly by a dedicated B&B (ccpo_sld.hpp::zeta_solve) with
+ *        solved exactly by a dedicated B&B (ccpo_ld.hpp::zeta_solve) with
  *        pruning by continuous relaxation (KKT + Cholesky on the DENSE
  *        submatrix, NO rank-1 reconstruction -- see the docstring of
- *        ccpo_sld.hpp for the full discussion of this choice, made after
+ *        ccpo_ld.hpp for the full discussion of this choice, made after
  *        a first approach returning the continuous relaxation AS
  *        IS turned out to be invalid: nothing then guaranteed
  *        ζ_j≤θ_j, a necessary condition for the knapsack reformulation).
  *      - NO internal time/node budget for ζ_j (exactness is not
  *        negotiable, whatever the cost).
  *
- * 3. CCPO-specific presolve (ccpo_sld.hpp::presolve_infeasible_scenarios):
+ * 3. CCPO-specific presolve (ccpo_ld.hpp::presolve_infeasible_scenarios):
  *    the feasibility of ζ_j (∃q∈D : q'Σ_jq≤B) does NOT depend on λ -- computed
  *    ONCE when CCPOSharedData is built, independently of the mode
- *    (used by REF AND SLD). No equivalent for MKP (its linear constraint
+ *    (used by REF AND LD). No equivalent for MKP (its linear constraint
  *    does not carry this risk of catastrophic cost on infeasible cases --
  *    proving the infeasibility of a quadratic constraint by B&B can
  *    cost millions of nodes, measured empirically: 26 s/17M nodes on
  *    a single scenario before the presolve was added).
  *
  * 4. No GNN/GNN_ROOT mode in this file -- only
- *    BoundMode::{REF, SLD} here. The min-cost knapsack over z and the
- *    subgradient loop (ccpo_sld.hpp::solve_ccpo_sld) are, on the other hand,
+ *    BoundMode::{REF, LD} here. The min-cost knapsack over z and the
+ *    subgradient loop (ccpo_ld.hpp::solve_ccpo_ld) are, on the other hand,
  *    PROBLEM-AGNOSTIC, taken almost as is from the MKP pattern
- *    (sld_solver.cpp): centering reparameterization cost_j=c+λ_j/p_j-Σλ,
+ *    (ld_solver.cpp): centering reparameterization cost_j=c+λ_j/p_j-Σλ,
  *    δ_j=max(0,θ_j-ζ_j), decreasing step 1/√(t+1), best iterate kept.
  *
  * ═══════════════════════════════════════════════════════════════════════════
@@ -81,7 +81,7 @@
  */
 
 #include "ccpo_gnn_backend_batch.hpp"
-#include "ccpo_sld.hpp"
+#include "ccpo_ld.hpp"
 
 #include <gecode/int.hh>
 #include <gecode/minimodel.hh>
@@ -106,19 +106,19 @@ using SigmaTriplet = std::array<int, 3>;
 // FEAS_ONLY: methodological isolation variant -- adds ONLY the exact residual
 // feasibility detection (zeta_solve, without any optimization of λ) on top of
 // REF. Separates two effects otherwise mixed in the comparison REF vs
-// SLD: (1) CP alone does not detect residual infeasibility (interval
-// propagation too loose on the reified quadratic constraint) -- FEAS_ONLY fixes THIS point alone; (2) SLD/GNN
-// ALSO tighten the objective bound through a good λ. The gap FEAS_ONLY -> SLD/GNN
+// LD: (1) CP alone does not detect residual infeasibility (interval
+// propagation too loose on the reified quadratic constraint) -- FEAS_ONLY fixes THIS point alone; (2) LD/GNN
+// ALSO tighten the objective bound through a good λ. The gap FEAS_ONLY -> LD/GNN
 // then measures the added value of the choice of λ in isolation, not mixed with
 // effect (1).
 // GNN_BATCHED: used ONLY by the batched driver
 // (gecode_bab_ccpo_gnn_batched.cpp), which calls build_residual() itself --
 // only used here to allocate d_full (guard `!= REF`); more() is a no-op there.
-enum class BoundMode { REF, SLD, FEAS_ONLY, GNN_BATCHED };
+enum class BoundMode { REF, LD, FEAS_ONLY, GNN_BATCHED };
 
 // ═════════════════════════════════════════════════════════════════════════
 // CCPOSharedData — immutable data, shared (raw pointer) between all
-// space clones, as MKPSharedData with respect to MKPSpaceSLD.
+// space clones, as MKPSharedData with respect to MKPSpaceLD.
 // ═════════════════════════════════════════════════════════════════════════
 
 struct CCPOSharedData {
@@ -131,12 +131,12 @@ struct CCPOSharedData {
     std::vector<std::vector<std::vector<double>>> sigma_dense;  // (N,n,n) -- built once,
                                                                   // reused by more() at each node
                                                                   // (submatrix extraction) and
-                                                                  // by solve_ccpo_sld/zeta_solve.
+                                                                  // by solve_ccpo_ld/zeta_solve.
 
     // ── Presolve: scenarios proven infeasible (z_j fixed to 0) ────────────
-    // see ccpo_sld.hpp::presolve_infeasible_scenarios -- independent of λ,
+    // see ccpo_ld.hpp::presolve_infeasible_scenarios -- independent of λ,
     // computed once at construction. Used by REF (reified constraint
-    // never posted) AND by SLD (zeta_solve never called on these scenarios).
+    // never posted) AND by LD (zeta_solve never called on these scenarios).
     std::vector<bool> infeasible_scenario;
     int n_infeasible = 0;
 
@@ -146,7 +146,7 @@ struct CCPOSharedData {
     BoundMode bound_mode = BoundMode::REF;
     int    T_root     = 100;   // subgradient iterations at the first more() call (cold start)
     int    T_node     = 20;    // iterations at the following nodes (warm start of lambda)
-    int    omp_threads = 1;    // >1: OpenMP scenario loop in solve_ccpo_sld (SLD mode)
+    int    omp_threads = 1;    // >1: OpenMP scenario loop in solve_ccpo_ld (LD mode)
     double rel_tol    = 1e-3;
     int    tol_window = 15;
 
@@ -229,10 +229,10 @@ struct CCPOResult {
 };
 
 // ═════════════════════════════════════════════════════════════════════════
-// CCPOSpaceSLD — Gecode search space for CCPO (REF/SLD modes)
+// CCPOSpaceLD — Gecode search space for CCPO (REF/LD modes)
 // ═════════════════════════════════════════════════════════════════════════
 
-class CCPOSpaceSLD : public IntMaximizeSpace {
+class CCPOSpaceLD : public IntMaximizeSpace {
 public:
     IntVarArray  q;    // q[i] ∈ {0} ∪ {L,...,U}: lots allocated to asset i
     BoolVarArray z;    // z[j] ∈ {0,1}: scenario j satisfied or not
@@ -241,11 +241,11 @@ public:
     const CCPOSharedData* data;
 
     // Lagrangian multipliers -- (N,n), empty (size 0) in REF mode so as
-    // to pay no memory/cloning cost (same guard as MKPSpaceSLD::lambda_sld).
-    std::vector<std::vector<double>> lambda_sld;
+    // to pay no memory/cloning cost (same guard as MKPSpaceLD::lambda_ld).
+    std::vector<std::vector<double>> lambda_ld;
     bool lambda_warmed = false;
 
-    // ── Incremental residual state (same names/roles as MKPSpaceSLD) ──────
+    // ── Incremental residual state (same names/roles as MKPSpaceLD) ──────
     // b_res[j]     : residual risk budget of scenario j (B - risk already
     //                committed by the fixed active q_i), maintained incrementally.
     // fixed_mask[i]: 0 = not yet accounted for, 1 = already accounted for.
@@ -263,20 +263,20 @@ public:
     // fixed ACTIVE (i'!=i) on index i (fixed or free), scenario j --
     // Σ_{i' fixed active, i'!=i} v_i'·Sigma_j[i'][i]. Maintained incrementally
     // in parallel with b_res (FIX, see the docstring of
-    // ccpo_sld.hpp "fixed×free cross term"); restricted to free_vars at
-    // the time of the call to solve_ccpo_sld -> R_ext. (N,n), empty in REF mode
-    // (same guard as lambda_sld).
+    // ccpo_ld.hpp "fixed×free cross term"); restricted to free_vars at
+    // the time of the call to solve_ccpo_ld -> R_ext. (N,n), empty in REF mode
+    // (same guard as lambda_ld).
     std::vector<std::vector<double>> d_full;
 
     // ─────────────────────────────────────────────────────────────────────
-    // BoundBrancher — custom brancher on q (name aligned with MKPSpaceSLD --
+    // BoundBrancher — custom brancher on q (name aligned with MKPSpaceLD --
     // this brancher triggers more() after each fixing, as in MKP).
     // ─────────────────────────────────────────────────────────────────────
     // Variable order: branch_order (decreasing return/risk ratio).
     // Value order: largest value of the current domain first,
     // two-way branching (=v / ≠v) -- standard Gecode scheme.
     //
-    // Unlike MKPSpaceSLD, NO defer_bound_to_driver here: commit()
+    // Unlike MKPSpaceLD, NO defer_bound_to_driver here: commit()
     // never computes the bound itself; it is ALWAYS the DFS driver
     // (solve_gecode_bab_ccpo) that calls more() explicitly after a
     // first status() of pure CP propagation -- given the potentially high
@@ -321,7 +321,7 @@ public:
         }
 
         Choice* choice(Space& home) override {
-            const auto& order = static_cast<CCPOSpaceSLD&>(home).data->branch_order;
+            const auto& order = static_cast<CCPOSpaceLD&>(home).data->branch_order;
             for (int i : order)
                 if (!vars[i].assigned())
                     return new PosVal(*this, i, vars[i].max());
@@ -354,12 +354,12 @@ public:
     // ─────────────────────────────────────────────────────────────────────
     // Constructeur racine
     // ─────────────────────────────────────────────────────────────────────
-    explicit CCPOSpaceSLD(const CCPOSharedData* d)
+    explicit CCPOSpaceLD(const CCPOSharedData* d)
         : q(*this, d->n,
             IntSet({std::pair<int, int>{0, 0}, std::pair<int, int>{d->L, d->U}})),
           z(*this, d->N, 0, 1),
           data(d),
-          lambda_sld(d->bound_mode == BoundMode::SLD
+          lambda_ld(d->bound_mode == BoundMode::LD
                          ? std::vector<std::vector<double>>(d->N, std::vector<double>(d->n, 0.0))
                          : std::vector<std::vector<double>>{}),
           b_res(d->B > 0 ? std::vector<double>(d->N, static_cast<double>(d->B))
@@ -441,8 +441,8 @@ public:
     // ─────────────────────────────────────────────────────────────────────
     // Constructeur de clonage
     // ─────────────────────────────────────────────────────────────────────
-    CCPOSpaceSLD(CCPOSpaceSLD& s)
-        : IntMaximizeSpace(s), data(s.data), lambda_sld(s.lambda_sld),
+    CCPOSpaceLD(CCPOSpaceLD& s)
+        : IntMaximizeSpace(s), data(s.data), lambda_ld(s.lambda_ld),
           lambda_warmed(s.lambda_warmed), b_res(s.b_res), fixed_mask(s.fixed_mask),
           fp_running(s.fp_running), fixed_sum_running(s.fixed_sum_running),
           fixed_count_active_running(s.fixed_count_active_running),
@@ -453,16 +453,16 @@ public:
         obj.update(*this, s.obj);
     }
 
-    Space* copy() override { return new CCPOSpaceSLD(*this); }
+    Space* copy() override { return new CCPOSpaceLD(*this); }
 
     IntVar cost() const override { return obj; }
 
     // ─────────────────────────────────────────────────────────────────────
-    // more() — computation of the SLD bound and propagation (see MKPSpaceSLD::more())
+    // more() — computation of the LD bound and propagation (see MKPSpaceLD::more())
     // ─────────────────────────────────────────────────────────────────────
     //
     // Called EXPLICITLY by the DFS driver (never from commit(), see the
-    // docstring of BoundBrancher). Algorithm, transposed from MKPSpaceSLD:
+    // docstring of BoundBrancher). Algorithm, transposed from MKPSpaceLD:
     //   1. Scan of q: identifies the variables newly fixed since the
     //      parent node, updates fp_running/fixed_sum_running/
     //      fixed_count_active_running/b_res[j] (incremental, delta only).
@@ -471,7 +471,7 @@ public:
     //      Q_res = Q - fixed_sum_running, k_res = k - fixed_count_active_running.
     //   3. Warm start of lambda (projection of the parent onto the free indices) or
     //      cold start (T_root, lambda=0) if first time in this lineage.
-    //   4. UB = fp_running + SLD*(residual subproblem).
+    //   4. UB = fp_running + LD*(residual subproblem).
     //   5. Posts obj ≤ ⌊UB + ε⌋ (NOT ceil: unlike MKP, c_int is
     //      never rescaled in this solver -- obj is an EXACT integer, so
     //      floor(UB) is the TIGHTEST valid integer bound, not a
@@ -523,11 +523,11 @@ public:
                     }
                     b_res[jx] -= delta_risk;
 
-                    // FIX (fixed×free cross term, see ccpo_sld.hpp):
+                    // FIX (fixed×free cross term, see ccpo_ld.hpp):
                     // q_i=v induces a linear field 2·v·Sig[i][l] on ANY
                     // other index l (fixed or free) -- accumulated in d_full,
                     // restricted to the free indices at the time of the call to
-                    // solve_ccpo_sld (R_ext below).
+                    // solve_ccpo_ld (R_ext below).
                     for (int l = 0; l < n; ++l)
                         if (l != i) d_full[jx][l] += Sig[i][l] * v;
                 }
@@ -566,7 +566,7 @@ public:
             return false;
         }
         // FEAS_ONLY shares ALL the construction of the residual subproblem
-        // with SLD (build_residual) -- only the processing AFTER this
+        // with LD (build_residual) -- only the processing AFTER this
         // construction diverges (see the bottom of the function).
         const int N = data->N;
 
@@ -582,7 +582,7 @@ public:
         // ── FEAS_ONLY: exact residual feasibility detection ALONE,
         // without any optimization of λ (see FEAS_ONLY above). zeta_solve with a zero
         // cost -- the feasibility it returns never depends
-        // on the cost, see ccpo_sld.hpp -- just to count how many
+        // on the cost, see ccpo_ld.hpp -- just to count how many
         // ELIGIBLE scenarios have at least one feasible q. No tightened
         // objective bound, only an immediate failure if too few
         // scenarios remain feasible.
@@ -592,7 +592,7 @@ public:
             std::vector<double> zero_cost(n_free, 0.0);
             int n_feasible_eligible = 0;
             // Independent scenarios: same OpenMP loop as the evaluation of L(λ) in
-            // solve_ccpo_sld (zeta_solve_cfg is already called in parallel there). The count, hence
+            // solve_ccpo_ld (zeta_solve_cfg is already called in parallel there). The count, hence
             // the tree, does not depend on the order. Threads: OMP_NUM_THREADS.
             #pragma omp parallel for schedule(dynamic) reduction(+:n_feasible_eligible)
             for (int jx = 0; jx < N; ++jx) {
@@ -610,14 +610,14 @@ public:
             return false;  // feasible: no tightened bound, just the usual CP propagation
         }
 
-        // Warm start: projection of lambda_sld (inherited from the parent by cloning)
+        // Warm start: projection of lambda_ld (inherited from the parent by cloning)
         // onto the indices still free; cold start (0, T_root) if first
         // time in this lineage.
         std::vector<std::vector<double>> lambda_init(N, std::vector<double>(n_free, 0.0));
         if (lambda_warmed) {
             for (int jx = 0; jx < N; ++jx)
                 for (int a = 0; a < n_free; ++a)
-                    lambda_init[jx][a] = lambda_sld[jx][free_vars[a]];
+                    lambda_init[jx][a] = lambda_ld[jx][free_vars[a]];
         }
         const int T_iters = lambda_warmed ? data->T_node : data->T_root;
         const bool is_first_call = !lambda_warmed;
@@ -625,7 +625,7 @@ public:
         using Clock = std::chrono::steady_clock;
         const auto t0 = Clock::now();
         if (data->omp_threads > 1) omp_set_num_threads(data->omp_threads);
-        SLDResult res = solve_ccpo_sld(
+        LDResult res = solve_ccpo_ld(
             n_free, N, k_res, Q_res, data->L, data->U, cost_free, Sigma_free,
             b_res, data->min_feas, data->infeasible_scenario, T_iters, lambda_init,
             R_ext, data->rel_tol, data->tol_window, data->omp_threads > 1);
@@ -637,7 +637,7 @@ public:
         }
         lambda_warmed = true;
 
-        // Residual subproblem proven infeasible (see SLDResult::feasible):
+        // Residual subproblem proven infeasible (see LDResult::feasible):
         // fewer than min_feas scenarios remain satisfiable once the
         // variables already fixed are taken into account -- independent of λ. Forces
         // an immediate failure (obj.min()=0 by construction, never reachable
@@ -654,7 +654,7 @@ public:
         // by the children -- same FIXED positions unchanged (irrelevant).
         for (int jx = 0; jx < N; ++jx)
             for (int a = 0; a < n_free; ++a)
-                lambda_sld[jx][free_vars[a]] = res.lambda_star[jx][a];
+                lambda_ld[jx][free_vars[a]] = res.lambda_star[jx][a];
 
         const double ub = fp_running + res.L_star;
         const int ub_int = static_cast<int>(std::floor(ub + 1e-6));
@@ -674,7 +674,7 @@ public:
 // ═════════════════════════════════════════════════════════════════════════
 
 // Greedy incumbent (defined in gecode_bab_ccpo.cpp, exposed so that the
-// batched GNN driver starts with the SAME initial incumbent as REF/SLD).
+// batched GNN driver starts with the SAME initial incumbent as REF/LD).
 struct GreedyCCPOResult {
     double value;
     std::vector<int> q;

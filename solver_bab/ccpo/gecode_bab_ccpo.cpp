@@ -123,16 +123,16 @@ CCPOResult solve_gecode_bab_ccpo(
         return std::chrono::duration<double>(Clock::now() - t0).count() < time_lim;
     };
 
-    using NodeTup = std::tuple<double, int, CCPOSpaceSLD*>;
+    using NodeTup = std::tuple<double, int, CCPOSpaceLD*>;
     std::vector<NodeTup> open;
 
     int64_t nodes = 0, fails = 0, max_depth = 0, incumbent_impr = 0;
     bool   has_incumbent = greedy.feasible;
     double best_val      = greedy.feasible ? greedy.value : -1.0;
-    CCPOSpaceSLD* best = nullptr;
+    CCPOSpaceLD* best = nullptr;
 
     {
-        CCPOSpaceSLD* root = new CCPOSpaceSLD(&shared);
+        CCPOSpaceLD* root = new CCPOSpaceLD(&shared);
         SpaceStatus rst = root->status();
         if (rst == SS_BRANCH) {
             open.push_back({static_cast<double>(root->obj.max()), 0, root});
@@ -171,16 +171,16 @@ CCPOResult solve_gecode_bab_ccpo(
         const Gecode::Choice* c = space->choice();
 
         for (int a = 0; a < 2; ++a) {
-            CCPOSpaceSLD* child = static_cast<CCPOSpaceSLD*>(space->clone());
+            CCPOSpaceLD* child = static_cast<CCPOSpaceLD*>(space->clone());
             child->commit(*c, a);
             SpaceStatus cst = child->status();  // propagation CP pure d'abord
 
             if (cst == SS_FAILED) { ++fails; delete child; continue; }
 
-            // Bound (SLD) computed only AFTER the native CP propagation
+            // Bound (LD) computed only AFTER the native CP propagation
             // had its chance to kill the node for free -- more() is a
             // fast no-op in REF mode or on a leaf (q fully fixed),
-            // see CCPOSpaceSLD::more().
+            // see CCPOSpaceLD::more().
             if (child->more()) {
                 cst = child->status();  // repropagates the freshly posted bound
                 if (cst == SS_FAILED) { ++fails; delete child; continue; }
