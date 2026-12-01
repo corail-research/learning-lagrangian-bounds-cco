@@ -56,11 +56,16 @@ The code and the campaign directories use the following names for the three comp
 | Gecode | 6.2.0 | B&B solvers |
 | OR-Tools | 9.6.2534 | `solver_generic` |
 | SCIP | 9.0.0 (shared library, module `scipoptsuite/9.0.0`) | CCPO ζ subproblems |
-| LibTorch | 2.13.0 (CPU, or CUDA 12.6) | GNN inference inside the B&B |
+| LibTorch | 2.13.0 (CPU, or CUDA 12.6) | GNN inference inside the B&B (C++) |
 | CUDA / cuDNN | 12.6 / 9.10 | GPU inference |
 | Python | 3.11 | training, data collection, analysis |
+| PyTorch | 2.14.0 | training and TorchScript export (Python) |
 
-Python packages are listed in `requirements.txt`.
+Python packages are listed in `requirements.txt`. PyTorch and LibTorch are used separately:
+the Python package trains the GNNs and exports them to TorchScript, and the B&B binaries link
+the standalone LibTorch distribution (not the pip package) to load these exports. The two
+versions do not have to match: the sanity checks (`test_paper/*/sanity_check.sh`) export with
+torch 2.14.0 and run the B&B with LibTorch 2.13.0.
 
 Gecode, OR-Tools and LibTorch are expected under `external/` (not versioned):
 

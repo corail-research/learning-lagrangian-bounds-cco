@@ -1,4 +1,6 @@
 # Versions used for the paper (Python 3.11, Alliance/Compute Canada wheels).
+# torch: Python side only (training, TorchScript export). The B&B solvers link the
+# standalone LibTorch 2.13.0 distribution instead (see README, Dependencies).
 torch==2.14.0
 torch_geometric==2.7.0
 numpy==2.4.2
