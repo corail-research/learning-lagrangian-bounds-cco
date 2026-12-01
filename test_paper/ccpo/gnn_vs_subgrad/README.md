@@ -42,15 +42,12 @@ python3 test_paper/ccpo/gnn_vs_subgrad/aggregate.py $SCRATCH/test_paper_ccpo_tst
 - `aggregate.py` writes:
   - `results.csv`, next to `results_subgrad/`;
   - `latex_data/time_vs_tstar_ccpo.csv`, with medians per (n, N);
-  - `fig_tstar_ccpo.tex`, a pgfplots figure;
+  - `fig_tstar_ccpo.tex`, a pgfplots figure (not versioned);
   - a list of censored instances, with their remaining gap to the GNN bound.
-
-  The preview `fig_tstar_ccpo_preview.tex` compiles with `pdflatex`.
 
 ## Results
 
-`results.csv` holds the 120 instances of the paper, and `fig_tstar_ccpo.tex` / `fig_tstar_ccpo_preview.pdf` show
-the figure.
+`results.csv` holds the 120 instances of the paper, and `latex_data/time_vs_tstar_ccpo.csv` the medians of the figure.
 
 - 111 instances reach the GNN bound. The other 9, all with N = 100, are stopped at 1000 iterations while still
   improving, with a remaining gap of 0.1 to 6.7 %. They count as +∞ in the medians, which remain exact.

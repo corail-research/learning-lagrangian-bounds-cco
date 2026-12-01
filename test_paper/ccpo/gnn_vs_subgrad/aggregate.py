@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
 aggregate.py — CCPO, t* comparison (one-shot GNN vs subgradient at the root): joins the per-instance CSVs of the two phases
-(run_gnn.sh -> results_gnn/, run_subgrad_nodepack.sh -> results_subgrad/) and produces, in the format of the MKP figure
-(test_paper/mkp/gnn_vs_subgrad/fig_tstar_sld.tex):
+(run_gnn.sh -> results_gnn/, run_subgrad_nodepack.sh -> results_subgrad/) and produces, in the format of the MKP t* figure:
   - results.csv (all instances, next to the subgrad folder) and latex_data/time_vs_tstar_ccpo.csv (medians per (n, N));
   - fig_tstar_ccpo.tex (pgfplots figure environment, embedded data, to \\input in the paper).
 
@@ -109,7 +108,7 @@ for g in agg:
           f"{g['n_resolved']:>2}/{g['n_total']:<3} {('≥' if g['subgrad_time_lb'] else '') + format(g['subgrad_time_median_s'], '.3g'):>10} "
           f"{g['gnn_time_median_s']:>9.3g} {g['gnn_forward_median_s']:>8.3g} {g['gnn_eval_median_s']:>8.3g} {g['speedup']:>8.1f}")
 
-# ---- figure (same layout as fig_tstar_sld.tex on the MKP side) ----
+# ---- figure (same layout as the MKP t* figure) ----
 ns = sorted({g["n"] for g in agg})
 Ns = sorted({g["N"] for g in agg})
 cols = {100: "6DA7EC", 500: "2A78D6", 1000: "104281"}
