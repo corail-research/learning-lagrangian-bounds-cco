@@ -62,16 +62,13 @@ if(GNN_DEVICE STREQUAL "cuda")
 endif()
 
 # ══ MKP ═══════════════════════════════════════════════════════════════════════
-# mkp_bab_core: Gecode B&B engine (REF / SLD / DLD / single-node GNN), batched
-# engines (gnn_batched SLD and DLD) and native GNN backends (TorchScript).
+# mkp_bab_core: Gecode B&B engine (REF / SLD / single-node GNN), batched
+# engine (gnn_batched) and native GNN backends (TorchScript).
 add_library(mkp_bab_core STATIC
     mkp/gecode_bab.cpp
     mkp/gecode_bab_gnn_batched.cpp
-    mkp/gecode_bab_dld_gnn_batched.cpp
     mkp/gnn_sd_edit_native.cpp
     mkp/gnn_sd_edit_native_batched.cpp
-    mkp/gnn_dld_sd_edit_native.cpp
-    mkp/gnn_dld_sd_edit_native_batched.cpp
     mkp/bnb_solver.cpp                      # ζ_i (exact B&B / surrogate), called by the GNN backends
 )
 target_include_directories(mkp_bab_core PUBLIC
@@ -86,16 +83,11 @@ target_link_libraries(mkp_bab_core PUBLIC
     ${LIBTORCH_LINK_FLAGS} ${GECODE_LINK_FLAGS}
 )
 
-# bab_mkp_gecode: main CLI (modes ref, sld, dld, gnn, gnn_root, gnn_root_dld,
-# gnn_batched, gnn_batched_dld; GNN_ZERO_LAMBDA=1 -> λ = 0 ablation in gnn_batched).
+# bab_mkp_gecode: main CLI (modes ref, sld, gnn, gnn_root, gnn_batched;
+# GNN_ZERO_LAMBDA=1 -> λ = 0 ablation in gnn_batched).
 add_executable(bab_mkp_gecode mkp/main_gecode.cpp)
 target_compile_options(bab_mkp_gecode PRIVATE -O3 -march=native)
 target_link_libraries(bab_mkp_gecode PRIVATE mkp_bab_core)
-
-# bab_mkp_gecode_dld_gnn_batched: CLI dedicated to DLD + batched GNN.
-add_executable(bab_mkp_gecode_dld_gnn_batched mkp/main_bab_dld_gnn_batched.cpp)
-target_compile_options(bab_mkp_gecode_dld_gnn_batched PRIVATE -O3 -march=native)
-target_link_libraries(bab_mkp_gecode_dld_gnn_batched PRIVATE mkp_bab_core)
 
 # bab_mkp_gecode_base_collect: basic Gecode B&B + node collection (GNN data).
 add_executable(bab_mkp_gecode_base_collect

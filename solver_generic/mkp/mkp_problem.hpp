@@ -6,7 +6,6 @@
  *
  * solve_theta : greedy — x_k = 1 iff cost_k > 0          O(n)
  * solve_zeta  : exact multi-constraint B&B (Dantzig)      O(B&B)
- *               (copy of solve_zeta_i_mkp_bb in mkp_subproblems.hpp)
  */
 
 #include "sld_base.hpp"

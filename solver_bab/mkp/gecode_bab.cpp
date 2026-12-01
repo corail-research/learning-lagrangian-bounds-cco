@@ -4,7 +4,6 @@
 
 #include "gecode_bab.hpp"
 #include "gnn_sd_edit_native.hpp"
-#include "gnn_dld_sd_edit_native.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -128,7 +127,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
     // Decouples more() from BoundBrancher::commit():
     // the DFS loop below explicitly calls more() AFTER a first
     // status() of pure CP propagation, so that the cost of the bound
-    // (SLD/DLD/GNN) is only paid on the nodes that CP alone has not already killed.
+    // (SLD/GNN) is only paid on the nodes that CP alone has not already killed.
     shared.defer_bound_to_driver = true;
 
     // ── 2bis. GNN modes: native backend (in-process LibTorch, TorchScript) ─────
@@ -136,32 +135,21 @@ GecodeSLDResult solve_gecode_bab_mkp(
     // pointer, valid during the whole solve.
     std::unique_ptr<GNNBoundBackend> gnn_client;
     double t_gnn_warmup_s = 0.0;
-    if (bound_mode == BoundMode::GNN || bound_mode == BoundMode::GNN_ROOT ||
-        bound_mode == BoundMode::GNN_ROOT_DLD) {
+    if (bound_mode == BoundMode::GNN || bound_mode == BoundMode::GNN_ROOT) {
         if (gnn_checkpoint_path.empty())
             throw std::invalid_argument(
-                "solve_gecode_bab_mkp : bound_mode=GNN/GNN_ROOT/GNN_ROOT_DLD requiert "
+                "solve_gecode_bab_mkp : bound_mode=GNN/GNN_ROOT requiert "
                 "gnn_checkpoint_path");
-        if (gnn_backend != "native" ||
-            (bound_mode != BoundMode::GNN_ROOT_DLD && gnn_variant != "sd_edit"))
+        if (gnn_backend != "native" || gnn_variant != "sd_edit")
             throw std::invalid_argument(
                 "solve_gecode_bab_mkp : seuls gnn_backend=native et gnn_variant=sd_edit "
                 "sont disponibles (reçu \"" + gnn_backend + "\" / \"" + gnn_variant + "\")");
         {
-            // GNN_ROOT_DLD: single-node adapter around the batched DLD backend
-            // (GNNDLDSdEditNativeBatched, batch of size 1). SLD: GNNSdEditNative
-            // (sd_edit graph, star centered on scenario 0).
-            if (bound_mode == BoundMode::GNN_ROOT_DLD)
-                gnn_client = std::make_unique<GNNDLDSdEditNative>(
-                    gnn_checkpoint_path, gnn_device, n, m, N, epsilon, c, p, A, b,
-                    use_surrogate_zeta);
-            else
-                gnn_client = std::make_unique<GNNSdEditNative>(
+            // GNNSdEditNative (sd_edit graph, star centered on scenario 0).
+            gnn_client = std::make_unique<GNNSdEditNative>(
                     gnn_checkpoint_path, gnn_device, n, m, N, epsilon, c, p, A, b);
 
-            // TorchScript warm-up (identical for both variants —
-            // same "profiling" JIT mechanism, independent of the topology of the
-            // graph): the JIT executor ("profiling" mode)
+            // TorchScript warm-up: the JIT executor ("profiling" mode)
             // recompiles once PER DISTINCT SHAPE of input tensor
             // (n_g = number of items still free, which decreases with the depth
             // of the B&B), then caches the compiled plan indefinitely — measured:
@@ -273,7 +261,7 @@ GecodeSLDResult solve_gecode_bab_mkp(
 
             if (cst == SS_FAILED) { ++fails; delete child; continue; }
 
-            // Bound (SLD/DLD/GNN) computed only AFTER the
+            // Bound (SLD/GNN) computed only AFTER the
             // native CP propagation had its chance to kill the node
             // for free: in the old
             // order (bound posted from commit(), before any status()), the

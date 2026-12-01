@@ -48,7 +48,7 @@
  *    cost millions of nodes, measured empirically: 26 s/17M nodes on
  *    a single scenario before the presolve was added).
  *
- * 4. No DLD/GNN/GNN_ROOT on the CCPO side -- only
+ * 4. No GNN/GNN_ROOT mode in this file -- only
  *    BoundMode::{REF, SLD} here. The min-cost knapsack over z and the
  *    subgradient loop (ccpo_sld.hpp::solve_ccpo_sld) are, on the other hand,
  *    PROBLEM-AGNOSTIC, taken almost as is from the MKP pattern

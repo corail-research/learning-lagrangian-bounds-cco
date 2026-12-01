@@ -66,11 +66,8 @@
 
 #include "../../solver_generic/sld_base.hpp"
 #include "../../solver_generic/sld_solver.hpp"
-#include "../../solver_generic/dld_base.hpp"
-#include "../../solver_generic/dld_solver.hpp"
 #include "../../solver_generic/mkp/mkp_problem_bnb.hpp"
 #include "../../solver_generic/mkp/mkp_problem_bnb_surrogate.hpp"
-#include "../../solver_generic/mkp/mkp_dld_problem.hpp"
 #include "gnn_bound_backend.hpp"
 
 #include <gecode/int.hh>
@@ -91,7 +88,6 @@ using namespace Gecode;
 
 // ── Bound computation mode at the nodes ──────────────────────────────────────
 // SLD  : ζᵢ solved exactly (multidimensional B&B) → tight bound, slow
-// DLD : ζᵢⱼ 1D LP relaxation (min over j)         → loose bound, fast
 // GNN   : one-shot bound predicted by a pre-trained GNN (gnn_bound_backend.hpp)
 //         — no subgradient descent, one inference per more() call
 //         — AT EACH node.
@@ -106,16 +102,10 @@ using namespace Gecode;
 //         engine (solve_gecode_bab_mkp) — but more() rebuilds NO
 //         subproblem and computes/posts NO bound. Serves as reference
 //         to compare "Gecode base" (native Gecode BAB, declaration order,
-//         no initial incumbent) with SLD/DLD for a FIXED heuristic/engine:
+//         no initial incumbent) with SLD for a FIXED heuristic/engine:
 //         the gap base vs REF isolates the effect of branching+incumbent+engine;
-//         the gap REF vs SLD/DLD isolates the effect of the bound alone.
-// GNN_ROOT_DLD: symmetric of GNN_ROOT, but with the DLD checkpoint/backend
-// (exact 1D DP for ζ) instead of SLD — see GNNDLDSdEditNative
-// (gnn_dld_sd_edit_native.hpp), single-node adapter around
-// GNNDLDSdEditNativeBatched (query_batch, batch size 1). Added to
-// obtain a DLD "root-only GNN forward" bound comparable to GNN_ROOT on the
-// SLD side (GNN / subgradient comparison at the root).
-enum class BoundMode { SLD, DLD, GNN, GNN_ROOT, GNN_ROOT_DLD, REF };
+//         the gap REF vs SLD isolates the effect of the bound alone.
+enum class BoundMode { SLD, GNN, GNN_ROOT, REF };
 
 // ═════════════════════════════════════════════════════════════════════════════
 // MKPSharedData — data shared between all the Gecode spaces
@@ -171,8 +161,8 @@ struct MKPSharedData {
     int obj_max;   // upper bound on obj (= Σ max(0, c_int[k])), for the domain of obj
 
     // ── SLD options for the calls in more() ──────────────────────────────────
-    BoundMode bound_mode = BoundMode::SLD;  // SLD (exact) or DLD (LP relaxation)
-    // SLD mode only (ignored in DLD): method used for ζ_i at
+    BoundMode bound_mode = BoundMode::SLD;
+    // SLD mode only: method used for ζ_i at
     // each node. false (default) = MKPProblemBnB (Dantzig + LP relaxation per
     // dimension, historical/production method). true = MKPProblemBnBSurrogate
     // (same exact ζ_i, surrogate branching bound — see
@@ -189,7 +179,7 @@ struct MKPSharedData {
     // (is_first) as soon as the current bound reaches this ABSOLUTE value
     // (same scale as root_bound_value, i.e. fp + L1 — NOT just L1) —
     // typically the bound already obtained by a root-only GNN forward
-    // (gnn_root/gnn_root_dld), passed through the environment variable
+    // (gnn_root), passed through the environment variable
     // GNN_COMPARE_BOUND (read in solve_gecode_bab_mkp, gecode_bab.cpp).
     // 1e18 (default) = disabled (never reached, historical behavior
     // unchanged). Ignored at the following nodes (T_node) — the comparison with the GNN
@@ -238,7 +228,7 @@ struct MKPSharedData {
     mutable double t_bound_total_s   = 0.0; // total cumulative time in all more() calls
 
     // ── Diagnostic: cost of space cloning (Space::copy(), one per node) ───────
-    // Isolates the time spent copying OUR state (lambda_sld/lambda_dld/b_res/
+    // Isolates the time spent copying OUR state (lambda_sld/b_res/
     // fixed_mask), distinct from the rest of t_bab_pure_s (native Gecode cloning of the
     // BoolVarArray/propagators + CP propagation + dispatch of the BoundBrancher).
     mutable int64_t clone_count      = 0;   // number of calls to MKPSpaceSLD::copy()
@@ -247,7 +237,7 @@ struct MKPSharedData {
 
     // ── Per-depth statistics ──────────────────────────────────────────────────
     // Goal: detect a depth beyond which computing the bound
-    // (SLD/DLD/GNN) no longer causes any fail, to assess whether one can
+    // (SLD/GNN) no longer causes any fail, to assess whether one can
     // stop recomputing/posting it past this threshold (cost/quality trade-off).
     // Indexed by depth = number of x variables fixed at the time of the
     // more() call (0 = root, n = leaf) — same definition as /*depth=*/ in
@@ -263,7 +253,7 @@ struct MKPSharedData {
     // without fails but where the bound is already almost free does not get the same
     // verdict as a depth without fails where it stays expensive (e.g. GNN: the
     // cost per node does not necessarily decrease with depth as
-    // that of SLD/DLD does, whose residual subproblem shrinks).
+    // that of SLD does, whose residual subproblem shrinks).
     mutable std::vector<double>  t_bound_by_depth;
 
     // ── GNN mode (bound_mode == BoundMode::GNN) ───────────────────────────────
@@ -463,12 +453,9 @@ public:
     // Pointer to the shared data (read-only, not cloned).
     const MKPSharedData* data;
 
-    // Lagrangian multipliers — only one is used depending on bound_mode.
-    // SLD  : lambda_sld  (N × n)      — inherited/updated by more() in SLD mode
-    // DLD : lambda_dld (N × m × n)  — inherited/updated by more() in DLD mode
-    // The other field stays empty (Vec2d{} or Vec3d{}) → no memory overhead.
+    // Lagrangian multipliers (N × n), inherited/updated by more() in SLD mode;
+    // empty in the other modes → no memory overhead.
     Vec2d lambda_sld;    // (N, n)      — mode SLD
-    Vec3d lambda_dld;   // (N, m, n)   — mode DLD
 
     // false → first call: cold start (T_root iters); true → warm start (T_node iters)
     bool lambda_warmed = false;
@@ -634,8 +621,6 @@ public:
           data(d),
           lambda_sld (d->bound_mode == BoundMode::SLD
                        ? Vec2d(d->N, Vec1d(d->n, 0.0)) : Vec2d{}),
-          lambda_dld(d->bound_mode == BoundMode::DLD
-                       ? Vec3d(d->N, Vec2d(d->m, Vec1d(d->n, 0.0))) : Vec3d{}),
           b_res(d->b),                    // root: no item fixed, full capacity
           fixed_mask(d->n, 0)
     {
@@ -714,7 +699,6 @@ public:
         using Clock = std::chrono::steady_clock;
         auto t_clone_start = Clock::now();
         lambda_sld  = s.lambda_sld;
-        lambda_dld = s.lambda_dld;
         b_res        = s.b_res;
         fixed_mask   = s.fixed_mask;
         fp_running   = s.fp_running;
@@ -778,7 +762,7 @@ public:
 
     bool more() {
         // REF mode: bare SLD skeleton — same branching heuristic, same
-        // greedy incumbent, same DFS engine as SLD/DLD, but NO
+        // greedy incumbent, same DFS engine as SLD, but NO
         // subproblem reconstruction and NO bound computed/posted.
         // Short-circuit even before the scan of the variables (Step 1): this scan
         // and the incremental update of b_res/fp_running only exist
@@ -788,14 +772,13 @@ public:
             return false;
         }
 
-        // GNN_ROOT / GNN_ROOT_DLD mode: the bound is computed only ONCE
+        // GNN_ROOT mode: the bound is computed only ONCE
         // per lineage (at the first more() call, see lambda_warmed inherited through
         // cloning — same notion of "first call" as is_first below /
         // T_root vs T_node). Once lambda_warmed==true, we behave
         // as REF: same short-circuit BEFORE the scan of the variables (Step 1),
         // which is only useful to feed a later bound computation.
-        if ((data->bound_mode == BoundMode::GNN_ROOT ||
-             data->bound_mode == BoundMode::GNN_ROOT_DLD) && lambda_warmed) {
+        if (data->bound_mode == BoundMode::GNN_ROOT && lambda_warmed) {
             data->more_calls++;
             return false;
         }
@@ -812,7 +795,7 @@ public:
         // full reconstruction of b_adj/fp from data->b/data->c at each
         // node (cost O(N·m·n) previously, summed over ALL of fixed_one) by a
         // cost O(N·m·|delta|) — b_res/fixed_mask are cloned from one node to the next
-        // like lambda_sld/lambda_dld, so they already carry the state of the parent.
+        // like lambda_sld, so they already carry the state of the parent.
         //
         // x_mask is only used by the GNN mode (0=fixed_0, 1=fixed_1, 2=free, on
         // the COMPLETE instance) — negligible O(n) cost, it is always built
@@ -859,7 +842,7 @@ public:
 
         // ── GNN / GNN_ROOT mode: one-shot bound, BEFORE building the
         // reduced subproblem (Step 3) — the latter is only used by the
-        // SLD/DLD modes; building it here anyway would waste
+        // SLD modes; building it here anyway would waste
         // O(N·m·n_free) per node for nothing. A single inference
         // (data->gnn_client), no warm start nor
         // iterative refinement: the predicted bound is posted as
@@ -903,8 +886,7 @@ public:
             }
         }
 
-        if (data->bound_mode == BoundMode::GNN || data->bound_mode == BoundMode::GNN_ROOT ||
-            data->bound_mode == BoundMode::GNN_ROOT_DLD) {
+        if (data->bound_mode == BoundMode::GNN || data->bound_mode == BoundMode::GNN_ROOT) {
             using Clock = std::chrono::steady_clock;
             auto t_bound_start = Clock::now();
             const bool is_first = !lambda_warmed;
@@ -916,7 +898,7 @@ public:
             // x_mask (redundant O(N·m·|F1|) cost,
             // growing with depth, which explained why the cost
             // per node of the GNN mode did not decrease with depth,
-            // unlike SLD/DLD).
+            // unlike SLD).
             double ub_relative = data->gnn_client->query(x_mask, b_res, fp, /*depth=*/depth, timing);
             double ub = fp + ub_relative;
 
@@ -967,13 +949,13 @@ public:
             return posted;
         }
 
-        // Step 3: build the reduced subproblem (floating point, for SLD/DLD).
+        // Step 3: build the reduced subproblem (floating point, for SLD).
         // Timer started HERE (before the O(N·m·n_free) reconstruction of A_free/b_adj),
-        // not only around solve_sld/solve_dld: this reconstruction is a
+        // not only around solve_sld: this reconstruction is a
         // cost of the bound computation (the equivalent exists on the GNN side, in build_graph,
         // and IS counted in t_gnn_graph_build_s) — the old
         // placement of the timer (right before step 4) wrongly counted it in
-        // t_bab_pure_s, artificially inflating the "pure B&B" of SLD/DLD with
+        // t_bab_pure_s, artificially inflating the "pure B&B" of SLD with
         // respect to the GNN mode.
         using Clock = std::chrono::steady_clock;
         auto t_bound_start = Clock::now();
@@ -984,7 +966,7 @@ public:
 
         // Submatrix A restricted to the free variables — still O(N·m·n_free):
         // not handled by the incremental update (would require passing an indexed
-        // access to solve_sld/solve_dld rather than a pre-packed array;
+        // access to solve_sld rather than a pre-packed array;
         // left for a separate change if the gain below is not enough).
         Vec3d A_free(N, Vec2d(m, Vec1d(n_free, 0.0)));
         for (int i = 0; i < N; ++i)
@@ -1019,8 +1001,8 @@ public:
 
         double ub;  // upper bound returned by the chosen Lagrangian solver
 
-        if (data->bound_mode == BoundMode::SLD) {
-            // ── Mode SLD : ζᵢ exact (B&B multi-dim), λ ∈ R^{N×n} ─────────────
+        {
+            // ── SLD mode (the only one reaching this point): exact ζᵢ (multidimensional B&B), λ ∈ R^{N×n}
             Vec2d lambda_init(N, Vec1d(n_free, 0.0));
             if (!is_first)
                 for (int i = 0; i < N; ++i)
@@ -1072,37 +1054,6 @@ public:
                 }
             }
 
-        } else {
-            // ── Mode DLD : ζᵢⱼ LP-relax 1D, λ ∈ R^{N×m×n} ───────────────────
-            Vec3d lambda_init(N, Vec2d(m, Vec1d(n_free, 0.0)));
-            if (!is_first)
-                for (int i = 0; i < N; ++i)
-                    for (int j = 0; j < m; ++j)
-                        for (int kf = 0; kf < n_free; ++kf)
-                            lambda_init[i][j][kf] = lambda_dld[i][j][free_vars[kf]];
-
-            MKPDLDProblem prob(c_free, data->p, A_free, b_adj, data->epsilon);
-            // log_interval, target_relative: see the symmetric comments on the SLD side above.
-            double target_relative = is_first ? (data->gnn_compare_bound - fp) : 1e18;
-            DLDResult res = solve_dld(prob, T_iters, is_first ? 1 : 0, false, -1.0,
-                                          node_tol, data->tol_window, -1e18,
-                                          lambda_init, target_relative);
-
-            for (int i = 0; i < N; ++i)
-                for (int j = 0; j < m; ++j)
-                    for (int kf = 0; kf < n_free; ++kf)
-                        lambda_dld[i][j][free_vars[kf]] = res.lambda_star[i][j][kf];
-            ub = fp + res.DLD_star;
-
-            // Opt-in trace: see the symmetric comment on the SLD side above.
-            if (is_first && std::getenv("ROOT_SUBGRAD_TRACE")) {
-                double running_best = 1e18;
-                for (size_t t = 0; t < res.convergence.size(); ++t) {
-                    running_best = std::min(running_best, res.convergence[t]);
-                    std::fprintf(stderr, "SUBGRAD_TRACE,dld,%zu,%.6f\n",
-                                 t + 1, fp + running_best);
-                }
-            }
         }
 
         double elapsed_bound = std::chrono::duration<double>(
@@ -1171,8 +1122,7 @@ std::pair<double, std::vector<int8_t>> greedy_mkp(
 // gnn_checkpoint_path: required if bound_mode == BoundMode::GNN (path to the
 //   .pt) — throws std::invalid_argument if empty in this mode.
 // gnn_backend / gnn_variant: only the "native" backend (in-process LibTorch,
-//   TorchScript) with the "sd_edit" graph is available (gnn_variant ignored in
-//   GNN_ROOT_DLD). gnn_python_exe / gnn_server_script: kept for
+//   TorchScript) with the "sd_edit" graph is available. gnn_python_exe / gnn_server_script: kept for
 //   signature compatibility, unused.
 // gnn_min_depth_frac: GNN mode only (ignored elsewhere, including
 //   GNN_ROOT) — skips the GNN call while depth/n < gnn_min_depth_frac (see

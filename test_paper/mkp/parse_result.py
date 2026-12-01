@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
 parse_result.py — Extracts one CSV line of metrics from the output of a CC-MKP B&B
-(bab_mkp_gecode in ref / gnn_batched mode, bab_mkp_gecode_dld_gnn_batched).
+(bab_mkp_gecode in ref / gnn_batched mode).
 
 Modes:
   ref              Gecode B&B without Lagrangian bound
   gnn_batched      SLD bound, λ predicted by the GNN (LD)
   lambda0          SLD bound at λ = 0 (LD0; same output as gnn_batched)
-  dld_gnn_batched  DLD bound, λ predicted by the GNN
 
 Usage:
   python3 parse_result.py --header
@@ -57,7 +56,7 @@ def parse(mode: str, text: str) -> dict:
         row["naive_nodes"] = _search(r"N[œo]uds Gecode\s*:\s*\d+\s*/\s*(\d+)\s*na[iï]f", text, int, "")
         row["solve_time_s"] = _search(r"Temps total\s*:\s*([\-0-9.eE]+)\s*s", text, float, float("nan"))
         row["t_bab_pure_s"] = row["solve_time_s"]
-    elif mode in ("gnn_batched", "lambda0", "dld_gnn_batched"):
+    elif mode in ("gnn_batched", "lambda0"):
         row["nodes"] = _search(r"N[œo]uds\s*:\s*(\d+)", text, int, "")
         row["solve_time_s"] = _search(r"Temps total\s*:\s*([\-0-9.eE]+)\s*s", text, float, float("nan"))
         row["t_bound_total_s"] = _search(r"Temps borne \(GNN batch[ée]e?\)\s*:\s*([\-0-9.eE]+)\s*s", text, float, float("nan"))

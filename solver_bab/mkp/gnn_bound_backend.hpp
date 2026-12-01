@@ -1,14 +1,11 @@
 #pragma once
 /*
  * gnn_bound_backend.hpp — Interface common to the single-node GNN bound
- * backends (modes gnn, gnn_root, gnn_root_dld):
- *   - GNNSdEditNative (gnn_sd_edit_native.hpp): sd_edit graph + forward +
- *     L1(λ) in C++/LibTorch, in-process (SLD).
- *   - GNNDLDSdEditNative (gnn_dld_sd_edit_native.hpp): DLD adapter around
- *     the batched backend, batch of size 1.
+ * backends (modes gnn, gnn_root): GNNSdEditNative (gnn_sd_edit_native.hpp),
+ * sd_edit graph + forward + L1(λ) in C++/LibTorch, in-process (SLD).
  *
  * gecode_bab.hpp only calls this interface (through MKPSharedData::gnn_client,
- * a GNNBoundBackend*) — the choice of the backend AND of the variant is made once,
+ * a GNNBoundBackend*) — the backend is built once,
  * at construction, in solve_gecode_bab_mkp().
  */
 

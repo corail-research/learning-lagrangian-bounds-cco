@@ -1,14 +1,11 @@
-# sld_generic_core: SLD / DLD subgradient algorithms (generic) and
-# MKP subproblems (exact B&B, surrogate, DP). Included from the root CMakeLists.
+# sld_generic_core: SLD subgradient algorithm (generic) and
+# MKP subproblems (exact B&B, surrogate). Included from the root CMakeLists.
 
 add_library(sld_generic_core STATIC
     sld_solver.cpp
-    dld_solver.cpp
     mkp/mkp_problem.cpp
     mkp/mkp_problem_bnb.cpp
     mkp/mkp_problem_bnb_surrogate.cpp
-    mkp/mkp_dld_problem.cpp
-    mkp/mkp_dld_problem_dp.cpp
 )
 target_include_directories(sld_generic_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}

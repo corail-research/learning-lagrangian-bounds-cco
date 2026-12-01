@@ -40,8 +40,7 @@ forward(X, edge_index, context, n_free, n_eligible, B):
                as ccpo_gnn_model.CCPOGNN.forward) -- the caller applies
                h_out * c_scale / N, see build_lambda_tensor/predict_lambda.
 
-No edge_weight (no edge weighting on the CCPO side, unlike the
-DLD variant of MKP) -- GatedGraphConvScriptable reused as is with
+No edge_weight (no edge weighting on the CCPO side) -- GatedGraphConvScriptable reused as is with
 a constant weight vector equal to 1 (see torch.ones in make_batched_edges
 below), strictly equivalent to an unweighted aggregation.
 """

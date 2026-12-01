@@ -9,7 +9,7 @@ inside an exact branch-and-bound (Gecode), on two chance-constrained problems:
 For each problem, the bound is a scenario Lagrangian decomposition. At every node of the
 B&B, the GNN predicts the multipliers λ, and the bound is evaluated once at these multipliers:
 in the experiments of the paper, no subgradient iteration is run during search. Subgradient
-optimization (SLD / DLD in the code) is only used offline, for the reference multipliers of the
+optimization (SLD in the code) is only used offline, for the reference multipliers of the
 supervised warm-up and for the root comparison of `test_paper/*/gnn_vs_subgrad/`.
 
 The code and the campaign directories use the following names for the three compared methods:
@@ -25,10 +25,10 @@ The code and the campaign directories use the following names for the three comp
 ```
 .
 ├── env/                  # environment: module list, GPU runtime paths (Trillium / Alliance clusters)
-├── solver_generic/       # SLD / DLD subgradient solvers (C++), MKP subproblems,
+├── solver_generic/       # SLD subgradient solver (C++), MKP subproblems,
 │                         #   CCPO Lagrangian bound (θ / ζ subproblems, exact presolve, SCIP for ζ)
 ├── solver_bab/           # Gecode branch-and-bound with Lagrangian bounds
-│   ├── mkp/              #   CCMKP: SLD / DLD bounds, GNN inference (LibTorch), node collector
+│   ├── mkp/              #   CCMKP: SLD bound, GNN inference (LibTorch), node collector
 │   ├── ccpo/             #   CCPO: REF / SLD / FEAS B&B, batched LD / LD0, GNN inference, node collector
 │   └── nvshmem_stub/     #   stub library needed by LibTorch 2.13 CUDA on clusters without NVSHMEM
 ├── generators/           # instance generators
@@ -38,7 +38,7 @@ The code and the campaign directories use the following names for the three comp
 │   ├── mkp/              #   CCMKP: collection with 10 % node sampling
 │   └── ccpo/             #   CCPO: collection, curation, exact presolve flags, extra feasible nodes
 ├── gnn/                  # GNNs predicting λ: training and TorchScript export
-│   ├── mkp/              #   CCMKP (SLD / DLD). B&B binaries must run from the repository root:
+│   ├── mkp/              #   CCMKP. B&B binaries must run from the repository root:
 │   │                     #   they call gnn/mkp/*_scriptable*.py to export a checkpoint the first time
 │   └── ccpo/             #   CCPO, with export validation and tests
 ├── models/               # trained models used in the paper (mkp/sld, ccpo)
